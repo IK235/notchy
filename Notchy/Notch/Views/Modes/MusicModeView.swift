@@ -112,7 +112,7 @@ struct MusicModeView: View {
     }
 
     private var controlsRow: some View {
-        let hasSource = mediaController.activeSource?.canControlPlayback == true
+        let hasSource = mediaController.activeSource != nil
         return HStack(spacing: 0) {
             controlButton(
                 mediaController.isTrackSaved ? "heart.fill" : "heart",

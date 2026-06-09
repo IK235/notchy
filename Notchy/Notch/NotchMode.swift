@@ -9,6 +9,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
     case system
     case weather
     case notifications
+    case football
 
     var id: String { rawValue }
 
@@ -22,6 +23,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .system: "System"
         case .weather: "Väder"
         case .notifications: "Notiser"
+        case .football: "Fotboll"
         }
     }
 
@@ -35,6 +37,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .system: "gauge.with.dots.needle.67percent"
         case .weather: "cloud.sun.fill"
         case .notifications: "bell.fill"
+        case .football: "soccerball"
         }
     }
 
@@ -48,6 +51,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .system: .green
         case .weather: .blue
         case .notifications: .indigo
+        case .football: .mint
         }
     }
 
@@ -62,6 +66,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .system: 72
         case .weather: 64
         case .notifications: 100
+        case .football: 110
         }
     }
 
@@ -73,7 +78,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .music, .notes, .calendar: 420
         case .timer, .weather: 360
-        case .clipboard, .notifications: 400
+        case .clipboard, .notifications, .football: 400
         case .system: 340
         }
     }

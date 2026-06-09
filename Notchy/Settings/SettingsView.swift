@@ -76,6 +76,14 @@ struct ModesSettingsView: View {
                     }
                 }
             }
+
+            if preferences.isEnabled(.calendar) {
+                CalendarSourceSettingsView()
+            }
+
+            if preferences.isEnabled(.football) {
+                FootballSettingsView()
+            }
         }
         .formStyle(.grouped)
         .padding()
@@ -91,7 +99,112 @@ struct ModesSettingsView: View {
         case .system: "Batteri och minnesanvändning"
         case .weather: "Väder baserat på din plats"
         case .notifications: "Notiser från Notification Center"
+        case .football: "Live-resultat — ligor och landslag"
         }
+    }
+}
+
+struct FootballSettingsView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var preferences = UserPreferences.shared
+
+    var body: some View {
+        Section {
+            Text("Välj vilka ligor och turneringar som ska visas. Live-resultat uppdateras automatiskt.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            ForEach(FootballCompetition.catalog.grouped(by: \.category), id: \.key) { category, items in
+                DisclosureGroup(category) {
+                    ForEach(items) { competition in
+                        Toggle(isOn: Binding(
+                            get: { preferences.isFootballCompetitionSelected(competition.code) },
+                            set: { preferences.setFootballCompetitionSelected($0, code: competition.code) }
+                        )) {
+                            Text(competition.name)
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Fotboll")
+        }
+        .onChange(of: preferences.selectedFootballCompetitions) { _, _ in
+            Task { await appState.footballStore.refresh() }
+        }
+    }
+}
+
+private extension Array {
+    func grouped<Key: Hashable>(by key: (Element) -> Key) -> [(key: Key, value: [Element])] {
+        let dict = Dictionary(grouping: self, by: key)
+        return dict.keys.sorted { "\($0)" < "\($1)" }.map { ($0, dict[$0] ?? []) }
+    }
+}
+
+struct CalendarSourceSettingsView: View {
+    @EnvironmentObject private var appState: AppState
+    @ObservedObject private var preferences = UserPreferences.shared
+
+    private var allCalendarIDs: Set<String> {
+        Set(appState.calendarStore.availableSources.flatMap(\.calendars).map(\.id))
+    }
+
+    var body: some View {
+        Section {
+            Text("Notchy läser kalendrar via Apple Kalender. Lägg till Google under Systeminställningar → Internetkonton så dyker de upp här.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if !appState.calendarStore.accessGranted {
+                Button("Tillåt kalenderåtkomst") {
+                    Task { await appState.calendarStore.requestAccessIfNeeded() }
+                }
+            } else if appState.calendarStore.availableSources.isEmpty {
+                Text("Inga kalendrar hittades")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(appState.calendarStore.availableSources) { source in
+                    DisclosureGroup(source.title) {
+                        ForEach(source.calendars) { calendar in
+                            Toggle(isOn: Binding(
+                                get: { preferences.isCalendarSelected(calendar.id, allIDs: allCalendarIDs) },
+                                set: { preferences.setCalendarSelected($0, id: calendar.id, allIDs: allCalendarIDs) }
+                            )) {
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(Color(hex: calendar.colorHex))
+                                        .frame(width: 8, height: 8)
+                                    Text(calendar.title)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } header: {
+            Text("Kalendrar")
+        }
+        .onAppear {
+            Task { await appState.calendarStore.requestAccessIfNeeded() }
+        }
+        .onChange(of: preferences.selectedCalendarIDs) { _, _ in
+            appState.calendarStore.refreshEvents()
+        }
+    }
+}
+
+private extension Color {
+    init(hex: String) {
+        let hex = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        var int: UInt64 = 0
+        Scanner(string: hex).scanHexInt64(&int)
+        let r = Double((int >> 16) & 0xFF) / 255
+        let g = Double((int >> 8) & 0xFF) / 255
+        let b = Double(int & 0xFF) / 255
+        self.init(red: r, green: g, blue: b)
     }
 }
 

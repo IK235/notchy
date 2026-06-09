@@ -67,6 +67,13 @@ final class UserPreferences: ObservableObject {
     @Published var useMediaRemoteFallback: Bool {
         didSet { UserDefaults.standard.set(useMediaRemoteFallback, forKey: Keys.mediaRemote) }
     }
+    /// Tom = alla kalendrar. Annars bara valda ID:n (iCloud, Google via Kalender.app, m.fl.).
+    @Published var selectedCalendarIDs: Set<String> {
+        didSet { UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: Keys.selectedCalendars) }
+    }
+    @Published var selectedFootballCompetitions: Set<String> {
+        didSet { UserDefaults.standard.set(Array(selectedFootballCompetitions), forKey: Keys.footballCompetitions) }
+    }
 
     var accentColor: Color { accentPreset.color }
 
@@ -81,6 +88,8 @@ final class UserPreferences: ObservableObject {
         static let collapsedMusic = "notchy.collapsedMusic"
         static let checkUpdates = "notchy.checkUpdates"
         static let mediaRemote = "notchy.mediaRemote"
+        static let selectedCalendars = "notchy.selectedCalendars"
+        static let footballCompetitions = "notchy.football.competitions"
     }
 
     init() {
@@ -109,6 +118,50 @@ final class UserPreferences: ObservableObject {
 
         checkUpdatesOnLaunch = UserDefaults.standard.object(forKey: Keys.checkUpdates) as? Bool ?? true
         useMediaRemoteFallback = UserDefaults.standard.object(forKey: Keys.mediaRemote) as? Bool ?? true
+
+        if let stored = UserDefaults.standard.array(forKey: Keys.selectedCalendars) as? [String] {
+            selectedCalendarIDs = Set(stored)
+        } else {
+            selectedCalendarIDs = []
+        }
+
+        if let stored = UserDefaults.standard.array(forKey: Keys.footballCompetitions) as? [String] {
+            selectedFootballCompetitions = Set(stored)
+        } else {
+            selectedFootballCompetitions = Set(["PL", "CL", "EC", "WC", "BL1", "ALLSV"])
+        }
+    }
+
+    func isFootballCompetitionSelected(_ code: String) -> Bool {
+        selectedFootballCompetitions.contains(code)
+    }
+
+    func setFootballCompetitionSelected(_ selected: Bool, code: String) {
+        var codes = selectedFootballCompetitions
+        if selected {
+            codes.insert(code)
+        } else if codes.count > 1 {
+            codes.remove(code)
+        }
+        selectedFootballCompetitions = codes
+    }
+
+    func isCalendarSelected(_ id: String, allIDs: Set<String>) -> Bool {
+        selectedCalendarIDs.isEmpty || selectedCalendarIDs.contains(id)
+    }
+
+    func setCalendarSelected(_ selected: Bool, id: String, allIDs: Set<String>) {
+        var ids = selectedCalendarIDs
+        if ids.isEmpty, !selected {
+            ids = allIDs
+            ids.remove(id)
+        } else if selected {
+            ids.insert(id)
+            if ids == allIDs { ids = [] }
+        } else {
+            ids.remove(id)
+        }
+        selectedCalendarIDs = ids
     }
 
     func isEnabled(_ mode: NotchMode) -> Bool {

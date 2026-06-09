@@ -12,7 +12,9 @@ struct NotchyStatusBanner: View {
                 ) {
                     SpotifyPermissionPrompter.openAutomationSettings()
                 }
-            } else if let error = mediaController.lastError, appState.activeMode == .music {
+            } else if let error = mediaController.lastError,
+                      appState.activeMode == .music,
+                      shouldShowMediaError(error) {
                 banner(message: error, actionTitle: "Försök igen") {
                     mediaController.requestAutomationAccess()
                     mediaController.refresh()
@@ -31,6 +33,13 @@ struct NotchyStatusBanner: View {
     }
 
     private var mediaController: MediaController { appState.mediaController }
+
+    private func shouldShowMediaError(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        if lower.contains("tomt svar") { return false }
+        if lower.contains("empty") { return false }
+        return true
+    }
 
     private func banner(message: String, actionTitle: String, action: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {

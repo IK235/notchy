@@ -4,6 +4,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+chmod +x Scripts/generate-football-secrets.sh
+./Scripts/generate-football-secrets.sh
+if [[ ! -f Notchy/Config/FootballSecrets.swift ]]; then
+  cp Notchy/Config/FootballSecrets.swift.example Notchy/Config/FootballSecrets.swift
+  sed -i '' 's/DIN_FOOTBALL_DATA_NYCKEL//g; s/DIN_API_FOOTBALL_NYCKEL//g' Notchy/Config/FootballSecrets.swift
+fi
+
 echo "→ Genererar Xcode-projekt..."
 xcodegen generate
 

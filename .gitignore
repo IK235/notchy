@@ -17,3 +17,7 @@ xcuserdata/
 # IDE
 .idea/
 *.xcuserstate
+
+# Utvecklarnycklar (använd .example som mall)
+Notchy/Config/FootballSecrets.swift
+!Notchy/Config/FootballSecrets.swift.example

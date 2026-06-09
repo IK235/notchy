@@ -66,6 +66,8 @@ final class MenuBarController {
         case .notifications:
             let count = appState.notificationStore.notifications.count
             title = count > 0 ? "  \(count) notiser" : ""
+        case .football:
+            title = appState.footballStore.headlineMatch.map { "  \($0.collapsedLine)" } ?? ""
         default:
             title = "  \(appState.activeMode.title)"
         }

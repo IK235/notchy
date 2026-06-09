@@ -72,7 +72,7 @@ final class MediaController: ObservableObject {
             return
         }
 
-        if nowPlaying.source != .none {
+        if nowPlaying.source != .none, availableSource() == nil {
             nowPlaying = NowPlayingInfo()
             cachedArtworkURL = nil
             cachedArtwork = nil
@@ -192,12 +192,12 @@ final class MediaController: ObservableObject {
             probeSpotifyAccess()
         }
         if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.apple.Music" }) {
-            _ = runScript("tell application id \"com.apple.Music\" to get player state", app: "Music")
+            _ = runQueryScript("tell application id \"com.apple.Music\" to get player state")
         }
     }
 
     private func probeSpotifyAccess() {
-        _ = runScript("tell application id \"com.spotify.client\" to get player state", app: "Spotify")
+        _ = runQueryScript("tell application id \"com.spotify.client\" to get player state")
     }
 
     func togglePlayPause() {
@@ -205,9 +205,10 @@ final class MediaController: ObservableObject {
             openPreferredPlayer()
             return
         }
+        applyOptimisticPlayPause(for: source)
         switch source {
         case .spotify:
-            runScript(
+            runControlScript(
                 """
                 tell application id "com.spotify.client"
                     if player state is playing then
@@ -220,23 +221,34 @@ final class MediaController: ObservableObject {
                 app: "Spotify"
             )
         case .appleMusic:
-            runScript("tell application id \"com.apple.Music\" to playpause", app: "Music")
+            runControlScript("tell application id \"com.apple.Music\" to playpause", app: "Music")
         case .none, .other:
             break
         }
-        Task {
-            try? await Task.sleep(for: .milliseconds(300))
-            refresh()
+        Task { await burstRefresh() }
+    }
+
+    private func applyOptimisticPlayPause(for source: MediaSource) {
+        guard nowPlaying.source == source || nowPlaying.source == .none else { return }
+        var updated = nowPlaying
+        if updated.source == .none {
+            updated.source = source
+            updated.title = updated.title == "Ingen musik spelas" ? "Spelar…" : updated.title
         }
+        let playing = updated.isPlaying
+        updated.isPlaying = !playing
+        updated.isPaused = playing
+        nowPlaying = updated
+        lastError = nil
     }
 
     func nextTrack() {
         guard let source = activeSource else { return }
         switch source {
         case .spotify:
-            runScript("tell application id \"com.spotify.client\" to next track", app: "Spotify")
+            runControlScript("tell application id \"com.spotify.client\" to next track", app: "Spotify")
         case .appleMusic:
-            runScript("tell application id \"com.apple.Music\" to next track", app: "Music")
+            runControlScript("tell application id \"com.apple.Music\" to next track", app: "Music")
         case .none, .other:
             break
         }
@@ -247,9 +259,9 @@ final class MediaController: ObservableObject {
         guard let source = activeSource else { return }
         switch source {
         case .spotify:
-            runScript("tell application id \"com.spotify.client\" to previous track", app: "Spotify")
+            runControlScript("tell application id \"com.spotify.client\" to previous track", app: "Spotify")
         case .appleMusic:
-            runScript("tell application id \"com.apple.Music\" to previous track", app: "Music")
+            runControlScript("tell application id \"com.apple.Music\" to previous track", app: "Music")
         case .none, .other:
             break
         }
@@ -265,14 +277,16 @@ final class MediaController: ObservableObject {
 
     func toggleShuffle() {
         guard let source = activeSource else { return }
+        isShuffling.toggle()
+        lastError = nil
         switch source {
         case .spotify:
-            runScript(
+            runControlScript(
                 "tell application id \"com.spotify.client\" to set shuffling to not shuffling",
                 app: "Spotify"
             )
         case .appleMusic:
-            runScript(
+            runControlScript(
                 """
                 tell application id "com.apple.Music"
                     set shuffle enabled to not shuffle enabled
@@ -284,21 +298,23 @@ final class MediaController: ObservableObject {
             break
         }
         Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(350))
             refresh()
         }
     }
 
     func toggleRepeat() {
         guard let source = activeSource else { return }
+        repeatMode = repeatMode.next(for: source)
+        lastError = nil
         switch source {
         case .spotify:
-            runScript(
+            runControlScript(
                 "tell application id \"com.spotify.client\" to set repeating to not repeating",
                 app: "Spotify"
             )
         case .appleMusic:
-            runScript(
+            runControlScript(
                 """
                 tell application id "com.apple.Music"
                     set r to song repeat
@@ -317,25 +333,29 @@ final class MediaController: ObservableObject {
             break
         }
         Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(350))
             refresh()
         }
     }
 
     func saveCurrentTrack() {
         guard let source = activeSource else { return }
+        isTrackSaved = true
+        lastError = nil
         switch source {
         case .spotify:
-            runScript(
+            runControlScript(
                 """
                 tell application id "com.spotify.client"
-                    save current track
+                    try
+                        save current track
+                    end try
                 end tell
                 """,
                 app: "Spotify"
             )
         case .appleMusic:
-            runScript(
+            runControlScript(
                 """
                 tell application id "com.apple.Music"
                     set loved of current track to true
@@ -347,7 +367,7 @@ final class MediaController: ObservableObject {
             break
         }
         Task {
-            try? await Task.sleep(for: .milliseconds(300))
+            try? await Task.sleep(for: .milliseconds(350))
             refresh()
         }
     }
@@ -362,7 +382,7 @@ final class MediaController: ObservableObject {
 
         switch source {
         case .spotify:
-            guard let result = runScript(
+            guard let result = runQueryScript(
                 """
                 tell application id "com.spotify.client"
                     set savedTrack to false
@@ -371,8 +391,7 @@ final class MediaController: ObservableObject {
                     end try
                     return (shuffling as string) & "|||" & (repeating as string) & "|||" & (savedTrack as string)
                 end tell
-                """,
-                app: "Spotify"
+                """
             ) else { return }
             let parts = result.components(separatedBy: "|||")
             guard parts.count >= 3 else { return }
@@ -380,7 +399,7 @@ final class MediaController: ObservableObject {
             repeatMode = parts[1].lowercased() == "true" ? .all : .off
             isTrackSaved = parts[2].lowercased() == "true"
         case .appleMusic:
-            guard let result = runScript(
+            guard let result = runQueryScript(
                 """
                 tell application id "com.apple.Music"
                     set lovedTrack to false
@@ -389,8 +408,7 @@ final class MediaController: ObservableObject {
                     end try
                     return (shuffle enabled as string) & "|||" & (song repeat as string) & "|||" & (lovedTrack as string)
                 end tell
-                """,
-                app: "Music"
+                """
             ) else { return }
             let parts = result.components(separatedBy: "|||")
             guard parts.count >= 3 else { return }
@@ -405,8 +423,9 @@ final class MediaController: ObservableObject {
     /// Spotify/Music som körs just nu — även när uppspelning är stoppad.
     var activeSource: MediaSource? {
         if nowPlaying.source != .none { return nowPlaying.source }
+        if let running = availableSource() { return running }
         if lastActiveSource != .none { return lastActiveSource }
-        return availableSource()
+        return nil
     }
 
     func availableSource() -> MediaSource? {
@@ -439,25 +458,23 @@ final class MediaController: ObservableObject {
         let script = """
         tell application id "com.spotify.client"
             set ps to player state
-            if ps is playing or ps is paused or ps is stopped then
-                set trackName to name of current track
-                set artistName to artist of current track
-                set albumName to album of current track
-                set trackId to id of current track
-                set trackDuration to (duration of current track) / 1000
-                set trackPosition to player position
-                set isPlaying to (ps is playing)
-                set isPaused to (ps is paused)
-                set artURL to ""
-                try
-                    set artURL to artwork url of current track
-                end try
-                return trackName & "\(delim)" & artistName & "\(delim)" & albumName & "\(delim)" & (trackDuration as string) & "\(delim)" & (trackPosition as string) & "\(delim)" & (isPlaying as string) & "\(delim)" & artURL & "\(delim)" & (isPaused as string) & "\(delim)" & trackId
-            end if
+            set trackName to name of current track
+            set artistName to artist of current track
+            set albumName to album of current track
+            set trackId to id of current track
+            set trackDuration to (duration of current track) / 1000
+            set trackPosition to player position
+            set isPlaying to (ps is playing)
+            set isPaused to (ps is paused or ps is stopped)
+            set artURL to ""
+            try
+                set artURL to artwork url of current track
+            end try
+            return trackName & "\(delim)" & artistName & "\(delim)" & albumName & "\(delim)" & (trackDuration as string) & "\(delim)" & (trackPosition as string) & "\(delim)" & (isPlaying as string) & "\(delim)" & artURL & "\(delim)" & (isPaused as string) & "\(delim)" & trackId
         end tell
         """
 
-        guard let result = runScript(script, app: "Spotify"),
+        guard let result = runQueryScript(script),
               let parts = parseMediaFields(result, minimumCount: 9) else { return nil }
 
         let artworkURL = parts[6].isEmpty ? nil : parts[6]
@@ -482,9 +499,8 @@ final class MediaController: ObservableObject {
         if let urlString, !urlString.isEmpty {
             resolvedURL = urlString
         } else {
-            resolvedURL = runScript(
-                "tell application id \"com.spotify.client\" to artwork url of current track",
-                app: "Spotify"
+            resolvedURL = runQueryScript(
+                "tell application id \"com.spotify.client\" to artwork url of current track"
             )
         }
 
@@ -533,7 +549,7 @@ final class MediaController: ObservableObject {
         end tell
         """
 
-        guard let result = runScript(script, app: "Music"),
+        guard let result = runQueryScript(script),
               let parts = parseMediaFields(result, minimumCount: 8) else { return nil }
 
         return NowPlayingInfo(
@@ -565,7 +581,7 @@ final class MediaController: ObservableObject {
             end try
         end tell
         """
-        guard let path = runScript(fileScript, app: "Music") else { return nil }
+        guard let path = runQueryScript(fileScript) else { return nil }
         return NSImage(contentsOfFile: path)
     }
 
@@ -576,25 +592,50 @@ final class MediaController: ObservableObject {
     }
 
     @discardableResult
-    private func runScript(_ source: String, app: String? = nil) -> String? {
+    private func runQueryScript(_ source: String) -> String? {
+        runScript(source, app: nil, reportErrors: false)
+    }
+
+    @discardableResult
+    private func runControlScript(_ source: String, app: String) -> String? {
+        runScript(source, app: app, reportErrors: true)
+    }
+
+    @discardableResult
+    private func runScript(_ source: String, app: String?, reportErrors: Bool) -> String? {
         switch AppleScriptRunner.run(source) {
         case .success(let value):
+            if reportErrors { lastError = nil }
             return value
         case .failure(let error):
-            switch error.code {
-            case -1743, -1744:
-                lastError = "Tillåt Notchy under Systeminställningar → Integritet → Automation → Spotify"
-                isAutomationDenied = true
-            case -1728:
-                lastError = nil
-            default:
-                if let app {
-                    lastError = "\(app): \(error.message)"
-                } else {
-                    lastError = error.message
-                }
-            }
+            handleScriptFailure(error, app: app, reportErrors: reportErrors)
             return nil
         }
+    }
+
+    private func handleScriptFailure(_ error: AppleScriptRunner.ScriptError, app: String?, reportErrors: Bool) {
+        switch error.code {
+        case -1743, -1744:
+            lastError = "Tillåt Notchy under Systeminställningar → Integritet → Automation"
+            isAutomationDenied = true
+        case -1728:
+            break
+        default:
+            guard reportErrors else { return }
+            guard !isBenignScriptMessage(error.message) else { return }
+            if let app {
+                lastError = "\(app): \(error.message)"
+            } else {
+                lastError = error.message
+            }
+        }
+    }
+
+    private func isBenignScriptMessage(_ message: String) -> Bool {
+        let lower = message.lowercased()
+        return lower.contains("tomt svar")
+            || lower.contains("empty")
+            || lower.contains("can't get current track")
+            || lower.contains("kan inte hämta")
     }
 }

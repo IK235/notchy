@@ -17,6 +17,7 @@ final class AppState: ObservableObject {
     let systemInfoStore = SystemInfoStore()
     let weatherStore = WeatherStore()
     let notificationStore = NotificationStore()
+    let footballStore = FootballStore()
     let hotkeyManager = HotkeyManager()
     let globalHotkeyManager = GlobalHotkeyManager()
     let volumeController = SystemVolumeController()
@@ -49,6 +50,7 @@ final class AppState: ObservableObject {
         forwardChanges(from: systemInfoStore)
         forwardChanges(from: weatherStore)
         forwardChanges(from: notificationStore)
+        forwardChanges(from: footballStore)
         forwardChanges(from: preferences)
         forwardChanges(from: volumeController)
         forwardChanges(from: updateChecker)
@@ -103,6 +105,7 @@ final class AppState: ObservableObject {
         systemInfoStore.stopMonitoring()
         weatherStore.stopMonitoring()
         notificationStore.stopMonitoring()
+        footballStore.stopMonitoring()
         hotkeyManager.stop()
         globalHotkeyManager.stop()
     }

@@ -27,25 +27,27 @@ struct NotchLayoutMetrics: Equatable {
 }
 
 enum NotchAnimation {
-    static let expandDuration: TimeInterval = 0.28
-    static let collapseDuration: TimeInterval = 0.16
-    static let collapseDelay: TimeInterval = 0.04
+    static let expandDuration: TimeInterval = 0.17
+    static let collapseDuration: TimeInterval = 0.11
+    static let collapseDelay: TimeInterval = 0.0
     /// Kort fördröjning så klick på play i ihopfällt läge hinner registreras före expand.
-    static let hoverExpandDelay: TimeInterval = 0.28
+    static let hoverExpandDelay: TimeInterval = 0.10
+    /// Direkt expand om musen nyss lämnade notchen.
+    static let hoverReenterWindow: TimeInterval = 0.9
 
     static var expandTiming: CAMediaTimingFunction {
-        CAMediaTimingFunction(controlPoints: 0.2, 1.0, 0.3, 1.0)
+        CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
     }
 
     static var collapseTiming: CAMediaTimingFunction {
-        CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.2, 1.0)
+        CAMediaTimingFunction(controlPoints: 0.4, 0.0, 0.68, 0.2)
     }
 
     static var expandSpring: Animation {
-        .spring(response: 0.28, dampingFraction: 0.82, blendDuration: 0)
+        .spring(response: 0.17, dampingFraction: 0.86, blendDuration: 0)
     }
 
     static var collapseSpring: Animation {
-        .spring(response: 0.16, dampingFraction: 0.92, blendDuration: 0)
+        .spring(response: 0.11, dampingFraction: 0.94, blendDuration: 0)
     }
 }

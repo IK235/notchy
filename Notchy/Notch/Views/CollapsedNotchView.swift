@@ -53,6 +53,8 @@ struct CollapsedNotchView: View {
             systemLiveIsland
         case .notifications:
             notificationsLiveIsland
+        case .football:
+            footballLiveIsland
         }
     }
 
@@ -86,7 +88,7 @@ struct CollapsedNotchView: View {
                 if np.isPlaying {
                     AudioVisualizerView(isAnimating: true, barCount: 3, color: NotchyTheme.accent)
                         .frame(width: 18, height: 14)
-                } else if np.source != .none {
+                } else if hasSource || np.source != .none {
                     Image(systemName: "play.fill")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(NotchyTheme.secondary)
@@ -244,6 +246,27 @@ struct CollapsedNotchView: View {
         }
     }
 
+    private var footballLiveIsland: some View {
+        let store = appState.footballStore
+        let match = store.headlineMatch
+
+        return CollapsedLiveIslandLayout(metrics: metrics) {
+            CollapsedIslandTextSlot(
+                icon: CollapsedModeIcon(systemName: "soccerball", color: .mint),
+                text: match?.collapsedLine ?? store.statusMessage,
+                slotWidth: metrics.liveIslandWingSlot - 10
+            )
+        } right: {
+            if let match {
+                Text(match.statusLabel)
+                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                    .foregroundStyle(match.isLive ? .green : NotchyTheme.secondary)
+            } else {
+                modeDot(.football)
+            }
+        }
+    }
+
     private func modeDot(_ mode: NotchMode) -> some View {
         Circle()
             .fill(mode.accentColor.opacity(0.75))
@@ -283,17 +306,16 @@ struct CollapsedNotchView: View {
         }
     }
 
-    @ViewBuilder
     private func collapsedCompactMusicPlayControl(for np: NowPlayingInfo) -> some View {
         let hasSource = mediaController.activeSource != nil
-        Button {
+        return Button {
             mediaController.togglePlayPause()
         } label: {
             Group {
                 if np.isPlaying {
                     AudioVisualizerView(isAnimating: true, barCount: 3, color: NotchyTheme.accent)
                         .frame(width: 16, height: 13)
-                } else if np.source != .none {
+                } else if hasSource || np.source != .none {
                     Image(systemName: "play.fill")
                         .font(.system(size: 8, weight: .semibold))
                         .foregroundStyle(NotchyTheme.secondary)

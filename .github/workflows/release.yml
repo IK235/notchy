@@ -20,6 +20,9 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Build DMG
+        env:
+          FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
+          API_FOOTBALL_KEY: ${{ secrets.API_FOOTBALL_KEY }}
         run: |
           chmod +x Scripts/*.sh
           ./Scripts/release.sh

@@ -28,6 +28,8 @@
 	<string>Notchy behöver kontrollera Apple Music och Spotify för uppspelning.</string>
 	<key>NSCalendarsUsageDescription</key>
 	<string>Notchy visar dina kommande kalenderhändelser i notchen.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Notchy behöver läsa dina kalendrar för att visa kommande händelser i notchen.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Notchy behöver din plats för att visa lokalt väder.</string>
 	<key>NSHumanReadableCopyright</key>

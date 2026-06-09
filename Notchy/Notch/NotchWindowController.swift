@@ -19,6 +19,7 @@ final class NotchWindowController {
     private var pinExpandedInteraction = false
     private var suppressCollapseUntil: Date?
     private var isAnimatingResize = false
+    private var lastHoverExit = Date.distantPast
 
     init(appState: AppState) {
         self.appState = appState
@@ -233,8 +234,7 @@ final class NotchWindowController {
             hoverExpandTask?.cancel()
             hoverExpandTask = nil
             canExpand = false
-            appState.mediaController.togglePlayPause()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
                 self?.canExpand = true
             }
         }
@@ -265,14 +265,14 @@ final class NotchWindowController {
         collapseTask?.cancel()
         collapseTask = nil
         pinExpandedInteraction = true
-        suppressCollapseUntil = Date().addingTimeInterval(1.2)
+        suppressCollapseUntil = Date().addingTimeInterval(0.45)
     }
 
     private func shouldKeepOpen(mouse: NSPoint, panelFrame: NSRect) -> Bool {
         if isAnimatingResize { return true }
         if let until = suppressCollapseUntil, Date() < until { return true }
 
-        let inside = panelFrame.insetBy(dx: -20, dy: -16).contains(mouse)
+        let inside = panelFrame.insetBy(dx: -8, dy: -6).contains(mouse)
         if pinExpandedInteraction && inside { return true }
         if pinExpandedInteraction && !inside {
             pinExpandedInteraction = false
@@ -306,11 +306,19 @@ final class NotchWindowController {
             hoverExpandTask?.cancel()
             hoverExpandTask = nil
             canExpand = true
+            lastHoverExit = Date()
         }
     }
 
     private func scheduleHoverExpand(in hoverZone: NSRect) {
         guard canExpand, hoverExpandTask == nil else { return }
+
+        let recentlyLeft = Date().timeIntervalSince(lastHoverExit) < NotchAnimation.hoverReenterWindow
+        if recentlyLeft {
+            expand()
+            return
+        }
+
         hoverExpandTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(NotchAnimation.hoverExpandDelay))
             guard !Task.isCancelled else { return }
@@ -331,7 +339,7 @@ final class NotchWindowController {
         collapseTask = nil
         guard let panel else { return }
 
-        suppressCollapseUntil = Date().addingTimeInterval(NotchAnimation.expandDuration + 0.06)
+        suppressCollapseUntil = Date().addingTimeInterval(NotchAnimation.expandDuration + 0.03)
         appState.isNotchExpanded = true
         focusNotchPanel()
         animate(toExpanded: true, panel: panel)

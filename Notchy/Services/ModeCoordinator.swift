@@ -35,6 +35,7 @@ final class ModeCoordinator {
         setMonitoring(appState.systemInfoStore, active: prefs.isEnabled(.system) && mode == .system)
         setMonitoring(appState.weatherStore, active: prefs.isEnabled(.weather) && mode == .weather)
         setMonitoring(appState.notificationStore, active: prefs.isEnabled(.notifications) && mode == .notifications)
+        setMonitoring(appState.footballStore, active: prefs.isEnabled(.football) && mode == .football)
     }
 
     private func setMonitoring(_ store: AnyObject, active: Bool) {
@@ -51,6 +52,8 @@ final class ModeCoordinator {
             active ? weather.startMonitoring() : weather.stopMonitoring()
         case let notifications as NotificationStore:
             active ? notifications.startMonitoring() : notifications.stopMonitoring()
+        case let football as FootballStore:
+            active ? football.startMonitoring() : football.stopMonitoring()
         default:
             break
         }

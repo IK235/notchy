@@ -28,6 +28,8 @@ struct ModeContentView: View {
                 WeatherModeView()
             case .notifications:
                 NotificationsModeView()
+            case .football:
+                FootballModeView()
             }
         }
     }
