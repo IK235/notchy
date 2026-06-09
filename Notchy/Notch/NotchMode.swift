@@ -66,9 +66,12 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .system: 72
         case .weather: 64
         case .notifications: 100
-        case .football: 110
+        case .football: 168
         }
     }
+
+    /// Höjd när fotbollsläge visar match- eller lagdetalj.
+    static let footballDetailHeight: CGFloat = 228
 
     var expandedSize: CGSize {
         CGSize(width: contentWidth, height: contentHeight)

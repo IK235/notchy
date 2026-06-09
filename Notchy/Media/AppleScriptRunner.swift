@@ -33,10 +33,8 @@ enum AppleScriptRunner {
             MediaDebugLog.write("AppleScript error \(code): \(message)")
             return .failure(ScriptError(code: code, message: message))
         }
-        guard let value = normalized(output.stringValue) else {
-            return .failure(ScriptError(code: -1, message: "Tomt svar"))
-        }
-        return .success(value)
+        // pause/play/next returnerar ofta inget — det är fortfarande lyckat.
+        return .success(normalized(output.stringValue) ?? "")
     }
 
     private static func runWithOSAScriptProcess(_ source: String) -> String? {
@@ -64,7 +62,7 @@ enum AppleScriptRunner {
         }
 
         let data = stdout.fileHandleForReading.readDataToEndOfFile()
-        return normalized(String(data: data, encoding: .utf8))
+        return normalized(String(data: data, encoding: .utf8)) ?? ""
     }
 
     private static func normalized(_ value: String?) -> String? {

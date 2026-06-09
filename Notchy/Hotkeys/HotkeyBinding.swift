@@ -5,7 +5,7 @@ struct HotkeyBinding: Codable, Equatable, Hashable {
     var keyCode: UInt32
     var modifiers: UInt32
 
-    static let defaultKeyCodes: [UInt32] = [18, 19, 20, 21, 23, 22, 26, 28]
+    static let defaultKeyCodes: [UInt32] = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 
     static func `default`(for index: Int) -> HotkeyBinding {
         let code = defaultKeyCodes[min(index, defaultKeyCodes.count - 1)]

@@ -81,20 +81,10 @@ final class HotkeyManager: ObservableObject {
     }
 
     private func handleHotkey(id: UInt32) {
-        guard !isTextInputActive() else { return }
+        guard !TextInputDetector.isActive() else { return }
         guard let mode = NotchMode.allCases.first(where: { $0.hotkeyID == id }),
               appState?.preferences.isEnabled(mode) == true else { return }
         appState?.selectMode(mode)
-    }
-
-    private func isTextInputActive() -> Bool {
-        guard let responder = NSApp.keyWindow?.firstResponder else { return false }
-        if responder is NSTextView || responder is NSTextField { return true }
-        if let view = responder as? NSView,
-           view.superview is NSTextView || view.superview is NSTextField {
-            return true
-        }
-        return false
     }
 
     private func registerAll() {

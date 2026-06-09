@@ -24,6 +24,7 @@ struct FootballCompetition: Identifiable, Codable, Equatable, Hashable {
         FootballCompetition(code: "FL1", name: "Ligue 1", category: "Ligor", provider: .footballData, apiSportsLeagueID: nil),
         FootballCompetition(code: "DED", name: "Eredivisie", category: "Ligor", provider: .footballData, apiSportsLeagueID: nil),
         FootballCompetition(code: "PPL", name: "Primeira Liga", category: "Ligor", provider: .footballData, apiSportsLeagueID: nil),
+        FootballCompetition(code: "TSL", name: "Süper Lig", category: "Ligor", provider: .apiSports, apiSportsLeagueID: 203),
         FootballCompetition(code: "ALLSV", name: "Allsvenskan", category: "Ligor", provider: .apiSports, apiSportsLeagueID: 113),
         FootballCompetition(code: "CL", name: "Champions League", category: "Turneringar", provider: .footballData, apiSportsLeagueID: nil),
         FootballCompetition(code: "EL", name: "Europa League", category: "Turneringar", provider: .footballData, apiSportsLeagueID: nil),
@@ -40,10 +41,16 @@ struct FootballCompetition: Identifiable, Codable, Equatable, Hashable {
 
 struct FootballMatch: Identifiable, Equatable {
     let id: Int
+    let homeTeamID: Int?
+    let awayTeamID: Int?
     let homeTeam: String
     let awayTeam: String
+    let homeCrestURL: URL?
+    let awayCrestURL: URL?
     let homeScore: Int?
     let awayScore: Int?
+    /// T.ex. "(4–3 str)" eller "(4–3 e.f.)"
+    let scoreNote: String?
     let status: FootballMatchStatus
     let competitionCode: String
     let competitionName: String
@@ -51,9 +58,14 @@ struct FootballMatch: Identifiable, Equatable {
     let kickoff: Date?
 
     var isLive: Bool { status.isLive }
+    var isFinished: Bool { status.isFinished }
+    var isScheduled: Bool { status.isScheduled }
 
     var scoreLine: String {
         if let homeScore, let awayScore {
+            if let scoreNote {
+                return "\(homeScore)–\(awayScore) \(scoreNote)"
+            }
             return "\(homeScore)–\(awayScore)"
         }
         return "vs"
@@ -70,17 +82,32 @@ struct FootballMatch: Identifiable, Equatable {
         return f
     }()
 
+    private static let shortDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "d/M"
+        f.locale = Locale(identifier: "sv_SE")
+        return f
+    }()
+
     var statusLabel: String {
         switch status {
         case .scheduled:
             guard let kickoff else { return "Kommande" }
-            return Self.timeFormatter.string(from: kickoff)
+            if Calendar.current.isDateInToday(kickoff) {
+                return Self.timeFormatter.string(from: kickoff)
+            }
+            return Self.shortDateFormatter.string(from: kickoff)
         case .live(let min):
             return min.map { "\($0)'" } ?? "LIVE"
         case .halftime:
             return "HT"
         case .finished:
-            return "FT"
+            if scoreNote?.contains("str") == true { return "str" }
+            if scoreNote?.contains("e.f.") == true { return "e.f." }
+            guard let kickoff else { return "FT" }
+            if Calendar.current.isDateInToday(kickoff) { return "FT" }
+            if Calendar.current.isDateInYesterday(kickoff) { return "Igår" }
+            return Self.shortDateFormatter.string(from: kickoff)
         case .postponed:
             return "Flyttad"
         case .cancelled:
@@ -104,13 +131,24 @@ enum FootballMatchStatus: Equatable {
         }
     }
 
-    static func from(apiStatus: String, minute: Int?) -> FootballMatchStatus {
+    var isFinished: Bool {
+        if case .finished = self { return true }
+        return false
+    }
+
+    var isScheduled: Bool {
+        if case .scheduled = self { return true }
+        return false
+    }
+
+    static func from(apiStatus: String, minute: Int?, duration: String? = nil) -> FootballMatchStatus {
         switch apiStatus.uppercased() {
         case "IN_PLAY", "LIVE":
             return .live(minute: minute)
         case "PAUSED":
             return .halftime
         case "FINISHED":
+            if duration == "PENALTY_SHOOTOUT" { return .finished }
             return .finished
         case "POSTPONED":
             return .postponed
@@ -132,8 +170,58 @@ enum FootballAPIError: Error {
 
 @MainActor
 final class FootballStore: ObservableObject {
+    private static let resultsLookbackDays = 3
+    private static let upcomingLookaheadDays = 45
+    private static let standingsCacheTTL: TimeInterval = 3_600
+    private static let seasonCacheTTL: TimeInterval = 21_600
+
+    @Published var contentTab: FootballContentTab {
+        didSet { UserDefaults.standard.set(contentTab.rawValue, forKey: Keys.contentTab) }
+    }
+    @Published var focusedCompetitionCode: String? {
+        didSet { UserDefaults.standard.set(focusedCompetitionCode, forKey: Keys.focusedCompetition) }
+    }
+
     @Published private(set) var matches: [FootballMatch] = []
+    @Published private(set) var standings: [FootballStandingRow] = []
+    @Published private(set) var seasonMatches: [FootballMatch] = []
     @Published private(set) var statusMessage = "Hämtar matcher…"
+    @Published private(set) var secondaryStatusMessage = ""
+    @Published var detail: FootballDetail?
+    @Published private(set) var teamInfo: FootballTeamInfo?
+    @Published private(set) var teamInfoStatus = ""
+
+    private enum Keys {
+        static let contentTab = "notchy.football.tab"
+        static let focusedCompetition = "notchy.football.focusedCompetition"
+    }
+
+    var liveMatches: [FootballMatch] { matches.filter(\.isLive) }
+    var upcomingMatches: [FootballMatch] { matches.filter(\.isScheduled) }
+    var recentResults: [FootballMatch] { matches.filter(\.isFinished) }
+    var isShowingDetail: Bool { detail != nil }
+
+    private struct CachedStandings {
+        let fetchedAt: Date
+        let rows: [FootballStandingRow]
+    }
+
+    private struct CachedSeason {
+        let fetchedAt: Date
+        let matches: [FootballMatch]
+    }
+
+    private var standingsCache: [String: CachedStandings] = [:]
+    private var seasonCache: [String: CachedSeason] = [:]
+    private var competitionSeasonCache: [String: Int] = [:]
+    private var teamInfoCache: [String: CachedTeamInfo] = [:]
+
+    private struct CachedTeamInfo {
+        let fetchedAt: Date
+        let info: FootballTeamInfo
+    }
+
+    private static let teamInfoCacheTTL: TimeInterval = 86_400
 
     private static let isoFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -148,10 +236,19 @@ final class FootballStore: ObservableObject {
 
     init(session: URLSession = .shared) {
         self.session = session
+        if let raw = UserDefaults.standard.string(forKey: Keys.contentTab),
+           let tab = FootballContentTab(rawValue: raw) {
+            contentTab = tab
+        } else {
+            contentTab = .matches
+        }
+        focusedCompetitionCode = UserDefaults.standard.string(forKey: Keys.focusedCompetition)
     }
 
     var headlineMatch: FootballMatch? {
-        matches.first { $0.isLive } ?? matches.first
+        if let live = matches.first(where: \.isLive) { return live }
+        if let next = upcomingMatches.first { return next }
+        return matches.first
     }
 
     func startMonitoring() {
@@ -164,6 +261,217 @@ final class FootballStore: ObservableObject {
         refreshTimer = nil
     }
 
+    func showMatch(_ match: FootballMatch) {
+        detail = .match(match)
+    }
+
+    func showTeam(_ ref: FootballTeamRef, competitionCode: String?) {
+        var teamRef = ref
+        if teamRef.competitionCode == nil {
+            teamRef = FootballTeamRef(
+                id: ref.id,
+                name: ref.name,
+                crestURL: ref.crestURL,
+                competitionCode: competitionCode,
+                provider: ref.provider
+            )
+        }
+        detail = .team(teamRef)
+        Task { await loadTeamInfo(for: teamRef) }
+    }
+
+    func showTeamMatches(_ ref: FootballTeamRef) {
+        detail = .teamMatches(ref)
+    }
+
+    func popDetail() {
+        switch detail {
+        case .teamMatches(let ref):
+            detail = .team(ref)
+        default:
+            detail = nil
+            teamInfo = nil
+            teamInfoStatus = ""
+        }
+    }
+
+    func matchesForTeam(_ ref: FootballTeamRef) -> [FootballMatch] {
+        var pool = matches
+        if let code = ref.competitionCode ?? focusedCompetitionCode {
+            pool += seasonCache[code]?.matches ?? []
+        } else {
+            pool += seasonMatches
+        }
+        var seen = Set<Int>()
+        return pool.filter { match in
+            guard matchesTeam(match, ref: ref) else { return false }
+            return seen.insert(match.id).inserted
+        }
+        .sorted { ($0.kickoff ?? .distantPast) > ($1.kickoff ?? .distantPast) }
+    }
+
+    func headToHead(for match: FootballMatch, limit: Int = 3) -> [FootballMatch] {
+        let pool = seasonMatches + matches.filter(\.isFinished)
+        var seen = Set<Int>()
+        return pool.filter { item in
+            guard item.id != match.id else { return false }
+            let samePair =
+                (item.homeTeamID == match.homeTeamID && item.awayTeamID == match.awayTeamID)
+                || (item.homeTeamID == match.awayTeamID && item.awayTeamID == match.homeTeamID)
+                || (item.homeTeam == match.homeTeam && item.awayTeam == match.awayTeam)
+                || (item.homeTeam == match.awayTeam && item.awayTeam == match.homeTeam)
+            guard samePair, seen.insert(item.id).inserted else { return false }
+            return true
+        }
+        .sorted { ($0.kickoff ?? .distantPast) > ($1.kickoff ?? .distantPast) }
+        .prefix(limit)
+        .map { $0 }
+    }
+
+    func standingRow(for ref: FootballTeamRef) -> FootballStandingRow? {
+        standings.first { $0.id == ref.id || $0.teamName == ref.name }
+    }
+
+    func teamRef(from match: FootballMatch, home: Bool, competitionCode: String?) -> FootballTeamRef? {
+        let id = home ? match.homeTeamID : match.awayTeamID
+        let name = home ? match.homeTeam : match.awayTeam
+        let crest = home ? match.homeCrestURL : match.awayCrestURL
+        guard id != nil || !name.isEmpty else { return nil }
+        let provider = FootballCompetition.byCode(competitionCode ?? match.competitionCode)?.provider ?? .footballData
+        return FootballTeamRef(
+            id: id ?? name.hashValue,
+            name: name,
+            crestURL: crest,
+            competitionCode: competitionCode ?? match.competitionCode,
+            provider: provider
+        )
+    }
+
+    func loadTeamInfo(for ref: FootballTeamRef, force: Bool = false) async {
+        let cacheKey = "\(ref.provider.rawValue)-\(ref.id)"
+        if !force,
+           let cached = teamInfoCache[cacheKey],
+           Date().timeIntervalSince(cached.fetchedAt) < Self.teamInfoCacheTTL {
+            teamInfo = cached.info
+            teamInfoStatus = ""
+            return
+        }
+
+        teamInfoStatus = "Hämtar laginfo…"
+        let standing = standingRow(for: ref)
+
+        do {
+            let info: FootballTeamInfo
+            switch ref.provider {
+            case .footballData:
+                info = try await fetchFootballDataTeamInfo(ref: ref, standing: standing)
+            case .apiSports:
+                info = try await APISportsFootballClient.fetchTeamInfo(
+                    teamID: ref.id,
+                    apiKey: FootballSecrets.apiFootballKey,
+                    session: session,
+                    ref: ref,
+                    standing: standing
+                )
+            }
+            teamInfoCache[cacheKey] = CachedTeamInfo(fetchedAt: Date(), info: info)
+            teamInfo = info
+            teamInfoStatus = ""
+        } catch {
+            teamInfo = FootballTeamInfo(
+                ref: ref,
+                fullName: ref.name,
+                founded: nil,
+                venue: nil,
+                coach: nil,
+                website: nil,
+                clubColors: nil,
+                standingRow: standing
+            )
+            teamInfoStatus = standing == nil ? "Begränsad laginfo" : ""
+        }
+    }
+
+    private func matchesTeam(_ match: FootballMatch, ref: FootballTeamRef) -> Bool {
+        if let homeID = match.homeTeamID, homeID == ref.id { return true }
+        if let awayID = match.awayTeamID, awayID == ref.id { return true }
+        return match.homeTeam == ref.name || match.awayTeam == ref.name
+    }
+
+    func loadStandings(for code: String, force: Bool = false) async {
+        if !force,
+           let cached = standingsCache[code],
+           Date().timeIntervalSince(cached.fetchedAt) < Self.standingsCacheTTL {
+            standings = cached.rows
+            secondaryStatusMessage = cached.rows.isEmpty ? "Ingen tabell tillgänglig" : ""
+            return
+        }
+
+        guard let competition = FootballCompetition.byCode(code) else {
+            standings = []
+            secondaryStatusMessage = "Okänd liga"
+            return
+        }
+
+        guard hasAPIKey(for: competition.provider) else {
+            standings = []
+            secondaryStatusMessage = "Ingen tabell tillgänglig just nu"
+            return
+        }
+
+        do {
+            let rows = try await fetchStandings(for: competition)
+            standingsCache[code] = CachedStandings(fetchedAt: Date(), rows: rows)
+            standings = rows
+            secondaryStatusMessage = rows.isEmpty ? "Ingen tabell tillgänglig" : ""
+        } catch FootballAPIError.unauthorized {
+            standings = []
+            secondaryStatusMessage = "Kunde inte hämta tabell just nu"
+        } catch FootballAPIError.rateLimited {
+            secondaryStatusMessage = "API-gräns nådd — försök igen senare"
+        } catch {
+            standings = []
+            secondaryStatusMessage = "Kunde inte hämta tabell"
+        }
+    }
+
+    func loadSeasonMatches(for code: String, force: Bool = false) async {
+        if !force,
+           let cached = seasonCache[code],
+           Date().timeIntervalSince(cached.fetchedAt) < Self.seasonCacheTTL {
+            seasonMatches = cached.matches
+            secondaryStatusMessage = cached.matches.isEmpty ? "Inga spelade matcher än" : ""
+            return
+        }
+
+        guard let competition = FootballCompetition.byCode(code) else {
+            seasonMatches = []
+            secondaryStatusMessage = "Okänd liga"
+            return
+        }
+
+        guard hasAPIKey(for: competition.provider) else {
+            seasonMatches = []
+            secondaryStatusMessage = "Ingen säsongsdata tillgänglig just nu"
+            return
+        }
+
+        do {
+            let results = try await fetchSeasonMatches(for: competition)
+            seasonCache[code] = CachedSeason(fetchedAt: Date(), matches: results)
+            seasonMatches = results
+            secondaryStatusMessage = results.isEmpty ? "Inga spelade matcher än" : ""
+        } catch FootballAPIError.unauthorized {
+            seasonMatches = []
+            secondaryStatusMessage = "Kunde inte hämta säsong just nu"
+        } catch FootballAPIError.rateLimited {
+            secondaryStatusMessage = "API-gräns nådd — försök igen senare"
+        } catch {
+            seasonMatches = []
+            secondaryStatusMessage = "Kunde inte hämta säsong"
+        }
+    }
+
     func refresh() async {
         let selected = UserPreferences.shared.selectedFootballCompetitions
         guard !selected.isEmpty else {
@@ -174,7 +482,7 @@ final class FootballStore: ObservableObject {
 
         guard FootballSecrets.hasAnyKey else {
             matches = []
-            statusMessage = "Inga matcher tillgängliga just nu"
+            statusMessage = "API-nyckel saknas — lägg in i FootballSecrets.swift och bygg om"
             return
         }
 
@@ -186,14 +494,32 @@ final class FootballStore: ObservableObject {
             var combined: [FootballMatch] = []
 
             if FootballSecrets.hasFootballData, !fdCodes.isEmpty {
-                let today = Self.dayFormatter.string(from: Date())
-                let tomorrow = Self.dayFormatter.string(from: Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())
+                let calendar = Calendar.current
+                let today = Date()
+                let from = calendar.date(byAdding: .day, value: -Self.resultsLookbackDays, to: today) ?? today
+                let to = calendar.date(byAdding: .day, value: Self.upcomingLookaheadDays, to: today) ?? today
+                let fromStr = Self.dayFormatter.string(from: from)
+                let toStr = Self.dayFormatter.string(from: to)
                 let key = FootballSecrets.footballDataAPIKey
 
                 async let liveData = fetchFootballData(key: key, query: "status=LIVE")
-                async let todayData = fetchFootballData(key: key, query: "dateFrom=\(today)&dateTo=\(tomorrow)")
-                combined += try await mergeFootballData(live: liveData, scheduled: todayData)
-                    .filter { fdCodes.contains($0.competitionCode) }
+                var fdByID: [Int: FootballMatch] = [:]
+                for code in fdCodes {
+                    let season = try await competitionSeasonYear(code: code)
+                    let query = "dateFrom=\(fromStr)&dateTo=\(toStr)&season=\(season)"
+                    let response = try await fetchFootballDataCompetitionMatches(
+                        code: code,
+                        key: key,
+                        query: query
+                    )
+                    for item in response.matches {
+                        fdByID[item.id] = mapFootballDataMatch(item)
+                    }
+                }
+                for item in try await liveData.matches {
+                    fdByID[item.id] = mapFootballDataMatch(item)
+                }
+                combined += Array(fdByID.values)
             }
 
             if FootballSecrets.hasAPISports, !asLeagueIDs.isEmpty {
@@ -210,13 +536,10 @@ final class FootballStore: ObservableObject {
                 byID[match.id] = match
             }
 
-            let sorted = byID.values.sorted { lhs, rhs in
-                if lhs.isLive != rhs.isLive { return lhs.isLive }
-                return (lhs.kickoff ?? .distantFuture) < (rhs.kickoff ?? .distantFuture)
-            }
+            let sorted = Self.sortMatches(Array(byID.values))
 
             matches = sorted
-            statusMessage = sorted.isEmpty ? "Inga matcher idag för valda ligor" : ""
+            statusMessage = sorted.isEmpty ? "Inga matcher de närmaste veckorna för valda ligor" : ""
             rescheduleTimer(hasLive: sorted.contains { $0.isLive })
         } catch FootballAPIError.unauthorized {
             matches = []
@@ -278,13 +601,19 @@ final class FootballStore: ObservableObject {
     }
 
     private func mapFootballDataMatch(_ item: FootballDataMatch) -> FootballMatch {
-        FootballMatch(
+        let resolved = resolveFootballDataScore(item.score)
+        return FootballMatch(
             id: item.id,
+            homeTeamID: item.homeTeam.id,
+            awayTeamID: item.awayTeam.id,
             homeTeam: shortName(item.homeTeam),
             awayTeam: shortName(item.awayTeam),
-            homeScore: item.score.fullTime.home ?? item.score.regularTime?.home,
-            awayScore: item.score.fullTime.away ?? item.score.regularTime?.away,
-            status: FootballMatchStatus.from(apiStatus: item.status, minute: item.minute),
+            homeCrestURL: crestURL(item.homeTeam),
+            awayCrestURL: crestURL(item.awayTeam),
+            homeScore: resolved.home,
+            awayScore: resolved.away,
+            scoreNote: resolved.note,
+            status: FootballMatchStatus.from(apiStatus: item.status, minute: item.minute, duration: item.score.duration),
             competitionCode: item.competition.code,
             competitionName: item.competition.name,
             minute: item.minute,
@@ -292,10 +621,42 @@ final class FootballStore: ObservableObject {
         )
     }
 
+    private func resolveFootballDataScore(_ score: FootballDataScore) -> (home: Int?, away: Int?, note: String?) {
+        switch score.duration {
+        case "PENALTY_SHOOTOUT":
+            let regular = score.regularTime ?? score.fullTime
+            let note: String?
+            if let pens = score.penalties, let ph = pens.home, let pa = pens.away {
+                note = "(\(ph)–\(pa) str)"
+            } else {
+                note = "(str)"
+            }
+            return (regular.home, regular.away, note)
+        case "EXTRA_TIME":
+            if let regular = score.regularTime,
+               let rh = regular.home, let ra = regular.away,
+               let fh = score.fullTime.home, let fa = score.fullTime.away,
+               rh != fh || ra != fa {
+                return (rh, ra, "(\(fh)–\(fa) e.f.)")
+            }
+            return (score.fullTime.home, score.fullTime.away, "e.f.")
+        default:
+            if let regular = score.regularTime, regular.home != nil {
+                return (regular.home, regular.away, nil)
+            }
+            return (score.fullTime.home, score.fullTime.away, nil)
+        }
+    }
+
     private func shortName(_ team: FootballDataTeam) -> String {
         if let short = team.shortName, !short.isEmpty { return short }
         if let tla = team.tla, !tla.isEmpty { return tla }
         return team.name
+    }
+
+    private func crestURL(_ team: FootballDataTeam) -> URL? {
+        guard let crest = team.crest, let url = URL(string: crest) else { return nil }
+        return url
     }
 
     private func parseDate(_ raw: String) -> Date? {
@@ -308,6 +669,229 @@ final class FootballStore: ObservableObject {
         f.locale = Locale(identifier: "en_US_POSIX")
         return f
     }()
+
+    private static func sortMatches(_ items: [FootballMatch]) -> [FootballMatch] {
+        items.sorted { lhs, rhs in
+            let lhsRank = sortRank(lhs)
+            let rhsRank = sortRank(rhs)
+            if lhsRank != rhsRank { return lhsRank < rhsRank }
+            switch (lhs.isFinished, rhs.isFinished) {
+            case (true, true):
+                return (lhs.kickoff ?? .distantPast) > (rhs.kickoff ?? .distantPast)
+            default:
+                return (lhs.kickoff ?? .distantFuture) < (rhs.kickoff ?? .distantFuture)
+            }
+        }
+    }
+
+    /// Live → kommande → avslutade.
+    private static func sortRank(_ match: FootballMatch) -> Int {
+        if match.isLive { return 0 }
+        if match.isScheduled { return 1 }
+        if match.isFinished { return 2 }
+        return 3
+    }
+
+    private func hasAPIKey(for provider: FootballProvider) -> Bool {
+        switch provider {
+        case .footballData: FootballSecrets.hasFootballData
+        case .apiSports: FootballSecrets.hasAPISports
+        }
+    }
+
+    private func fetchStandings(for competition: FootballCompetition) async throws -> [FootballStandingRow] {
+        switch competition.provider {
+        case .footballData:
+            return try await fetchFootballDataStandings(code: competition.code)
+        case .apiSports:
+            guard let leagueID = competition.apiSportsLeagueID else { return [] }
+            return try await APISportsFootballClient.fetchStandings(
+                leagueID: leagueID,
+                apiKey: FootballSecrets.apiFootballKey,
+                session: session
+            )
+        }
+    }
+
+    private func fetchSeasonMatches(for competition: FootballCompetition) async throws -> [FootballMatch] {
+        switch competition.provider {
+        case .footballData:
+            return try await fetchFootballDataSeasonMatches(code: competition.code)
+        case .apiSports:
+            guard let leagueID = competition.apiSportsLeagueID else { return [] }
+            return try await APISportsFootballClient.fetchSeasonFinishedMatches(
+                leagueID: leagueID,
+                apiKey: FootballSecrets.apiFootballKey,
+                session: session
+            )
+        }
+    }
+
+    private func fetchFootballDataStandings(code: String) async throws -> [FootballStandingRow] {
+        guard let url = URL(string: "https://api.football-data.org/v4/competitions/\(code)/standings") else {
+            throw FootballAPIError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.setValue(FootballSecrets.footballDataAPIKey, forHTTPHeaderField: "X-Auth-Token")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw FootballAPIError.invalidResponse }
+
+        switch http.statusCode {
+        case 200:
+            let decoded = try JSONDecoder().decode(FootballDataStandingsResponse.self, from: data)
+            guard let table = decoded.standings.first(where: { $0.type == "TOTAL" })?.table
+                ?? decoded.standings.first?.table else {
+                return []
+            }
+            return table.map { row in
+                FootballStandingRow(
+                    id: row.team.id ?? row.position,
+                    position: row.position,
+                    teamName: shortName(row.team),
+                    crestURL: crestURL(row.team),
+                    played: row.playedGames,
+                    won: row.won,
+                    drawn: row.draw,
+                    lost: row.lost,
+                    points: row.points,
+                    goalsFor: row.goalsFor,
+                    goalsAgainst: row.goalsAgainst
+                )
+            }
+        case 401, 403:
+            throw FootballAPIError.unauthorized
+        case 429:
+            throw FootballAPIError.rateLimited
+        default:
+            throw FootballAPIError.http(http.statusCode)
+        }
+    }
+
+    private func fetchFootballDataSeasonMatches(code: String) async throws -> [FootballMatch] {
+        let season = try await competitionSeasonYear(code: code)
+        let key = FootballSecrets.footballDataAPIKey
+        var all: [FootballMatch] = []
+        var offset = 0
+        let limit = 100
+
+        while true {
+            let query = "season=\(season)&status=FINISHED&limit=\(limit)&offset=\(offset)"
+            let response = try await fetchFootballDataCompetitionMatches(code: code, key: key, query: query)
+            all += response.matches.map(mapFootballDataMatch)
+            guard response.matches.count == limit else { break }
+            offset += limit
+            if offset > 400 { break }
+        }
+
+        return all.sorted { ($0.kickoff ?? .distantPast) > ($1.kickoff ?? .distantPast) }
+    }
+
+    private func competitionSeasonYear(code: String) async throws -> Int {
+        if let cached = competitionSeasonCache[code] { return cached }
+        guard FootballSecrets.hasFootballData else { return FootballSeason.startYear() }
+
+        guard let url = URL(string: "https://api.football-data.org/v4/competitions/\(code)") else {
+            throw FootballAPIError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.setValue(FootballSecrets.footballDataAPIKey, forHTTPHeaderField: "X-Auth-Token")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw FootballAPIError.invalidResponse }
+        guard http.statusCode == 200 else {
+            let fallback = FootballSeason.startYear()
+            competitionSeasonCache[code] = fallback
+            return fallback
+        }
+
+        let detail = try JSONDecoder().decode(FootballDataCompetitionDetail.self, from: data)
+        let year = Int(detail.currentSeason.startDate.prefix(4)) ?? FootballSeason.startYear()
+        competitionSeasonCache[code] = year
+        return year
+    }
+
+    private func fetchFootballDataTeamInfo(
+        ref: FootballTeamRef,
+        standing: FootballStandingRow?
+    ) async throws -> FootballTeamInfo {
+        guard let url = URL(string: "https://api.football-data.org/v4/teams/\(ref.id)") else {
+            throw FootballAPIError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.setValue(FootballSecrets.footballDataAPIKey, forHTTPHeaderField: "X-Auth-Token")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw FootballAPIError.invalidResponse }
+
+        switch http.statusCode {
+        case 200:
+            let decoded = try JSONDecoder().decode(FootballDataTeamDetail.self, from: data)
+            return FootballTeamInfo(
+                ref: ref,
+                fullName: decoded.name,
+                founded: decoded.founded,
+                venue: decoded.venue,
+                coach: decoded.coach?.name,
+                website: decoded.website.flatMap { URL(string: $0) },
+                clubColors: decoded.clubColors,
+                standingRow: standing
+            )
+        case 401, 403:
+            throw FootballAPIError.unauthorized
+        case 429:
+            throw FootballAPIError.rateLimited
+        default:
+            throw FootballAPIError.http(http.statusCode)
+        }
+    }
+
+    private func fetchFootballDataCompetitionMatches(
+        code: String,
+        key: String,
+        query: String
+    ) async throws -> FootballDataResponse {
+        guard let url = URL(string: "https://api.football-data.org/v4/competitions/\(code)/matches?\(query)") else {
+            throw FootballAPIError.invalidURL
+        }
+        var request = URLRequest(url: url)
+        request.setValue(key, forHTTPHeaderField: "X-Auth-Token")
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw FootballAPIError.invalidResponse }
+
+        switch http.statusCode {
+        case 200:
+            return try JSONDecoder().decode(FootballDataResponse.self, from: data)
+        case 401, 403:
+            throw FootballAPIError.unauthorized
+        case 429:
+            throw FootballAPIError.rateLimited
+        default:
+            throw FootballAPIError.http(http.statusCode)
+        }
+    }
+}
+
+private struct FootballDataStandingsResponse: Decodable {
+    let standings: [FootballDataStandingsGroup]
+}
+
+private struct FootballDataStandingsGroup: Decodable {
+    let type: String
+    let table: [FootballDataStandingRow]
+}
+
+private struct FootballDataStandingRow: Decodable {
+    let position: Int
+    let team: FootballDataTeam
+    let playedGames: Int
+    let won: Int
+    let draw: Int
+    let lost: Int
+    let points: Int
+    let goalsFor: Int
+    let goalsAgainst: Int
 }
 
 private struct FootballDataResponse: Decodable {
@@ -331,27 +915,56 @@ private struct FootballDataCompetition: Decodable {
 }
 
 private struct FootballDataTeam: Decodable {
+    let id: Int?
     let name: String
     let shortName: String?
     let tla: String?
+    let crest: String?
+}
+
+private struct FootballDataCompetitionDetail: Decodable {
+    let currentSeason: FootballDataSeasonDetail
+}
+
+private struct FootballDataSeasonDetail: Decodable {
+    let startDate: String
 }
 
 private struct FootballDataScore: Decodable {
+    let duration: String?
     let fullTime: FootballDataScoreLine
     let regularTime: FootballDataScoreLine?
+    let extraTime: FootballDataScoreLine?
+    let penalties: FootballDataScoreLine?
 
     enum CodingKeys: String, CodingKey {
-        case fullTime, regularTime
+        case duration, fullTime, regularTime, extraTime, penalties
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        duration = try c.decodeIfPresent(String.self, forKey: .duration)
         fullTime = try c.decodeIfPresent(FootballDataScoreLine.self, forKey: .fullTime) ?? FootballDataScoreLine(home: nil, away: nil)
         regularTime = try c.decodeIfPresent(FootballDataScoreLine.self, forKey: .regularTime)
+        extraTime = try c.decodeIfPresent(FootballDataScoreLine.self, forKey: .extraTime)
+        penalties = try c.decodeIfPresent(FootballDataScoreLine.self, forKey: .penalties)
     }
 }
 
 private struct FootballDataScoreLine: Decodable {
     let home: Int?
     let away: Int?
+}
+
+private struct FootballDataTeamDetail: Decodable {
+    let name: String
+    let founded: Int?
+    let venue: String?
+    let website: String?
+    let clubColors: String?
+    let coach: FootballDataCoach?
+}
+
+private struct FootballDataCoach: Decodable {
+    let name: String?
 }

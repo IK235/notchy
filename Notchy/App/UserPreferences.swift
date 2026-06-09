@@ -83,6 +83,7 @@ final class UserPreferences: ObservableObject {
 
     private enum Keys {
         static let enabledModes = "notchy.enabledModes"
+        static let modesSchemaVersion = "notchy.modes.schemaVersion"
         static let accent = "notchy.accent"
         static let globalHotkeys = "notchy.globalHotkeys"
         static let collapsedMusic = "notchy.collapsedMusic"
@@ -90,14 +91,18 @@ final class UserPreferences: ObservableObject {
         static let mediaRemote = "notchy.mediaRemote"
         static let selectedCalendars = "notchy.selectedCalendars"
         static let footballCompetitions = "notchy.football.competitions"
+        static let footballSelectionVersion = "notchy.football.selectionVersion"
     }
 
+    private static let footballSelectionVersion = 1
+
     init() {
+        let allModes = Set(NotchMode.allCases)
         if let stored = UserDefaults.standard.array(forKey: Keys.enabledModes) as? [String] {
             let modes = Set(stored.compactMap(NotchMode.init(rawValue:)))
-            enabledModes = modes.isEmpty ? Set(NotchMode.allCases) : modes
+            enabledModes = modes.isEmpty ? allModes : modes
         } else {
-            enabledModes = Set(NotchMode.allCases)
+            enabledModes = allModes
         }
 
         if let raw = UserDefaults.standard.string(forKey: Keys.accent),
@@ -128,8 +133,11 @@ final class UserPreferences: ObservableObject {
         if let stored = UserDefaults.standard.array(forKey: Keys.footballCompetitions) as? [String] {
             selectedFootballCompetitions = Set(stored)
         } else {
-            selectedFootballCompetitions = Set(["PL", "CL", "EC", "WC", "BL1", "ALLSV"])
+            selectedFootballCompetitions = Set(["PL", "PD", "SA", "PPL", "CL", "WC", "BL1"])
         }
+
+        migrateFootballCompetitions()
+        applyModeMigrations()
     }
 
     func isFootballCompetitionSelected(_ code: String) -> Bool {
@@ -183,5 +191,33 @@ final class UserPreferences: ObservableObject {
 
     private func persistEnabledModes() {
         UserDefaults.standard.set(enabledModes.map(\.rawValue), forKey: Keys.enabledModes)
+    }
+
+    /// Aktiverar nylanserade lägen för befintliga installationer (en gång per schema-version).
+    private func applyModeMigrations() {
+        let storedVersion = UserDefaults.standard.integer(forKey: Keys.modesSchemaVersion)
+        guard storedVersion < Self.modesSchemaVersion else { return }
+
+        var modes = enabledModes
+        if storedVersion < 1 {
+            modes.insert(.football)
+        }
+        enabledModes = modes
+        UserDefaults.standard.set(Self.modesSchemaVersion, forKey: Keys.modesSchemaVersion)
+    }
+
+    private static let modesSchemaVersion = 1
+
+    /// Lägger till nya ligor i befintliga användares val (en gång).
+    private func migrateFootballCompetitions() {
+        let storedVersion = UserDefaults.standard.integer(forKey: Keys.footballSelectionVersion)
+        guard storedVersion < Self.footballSelectionVersion else { return }
+
+        var codes = selectedFootballCompetitions
+        if storedVersion < 1 {
+            codes.formUnion(["PD", "SA", "PPL", "WC", "TSL"])
+        }
+        selectedFootballCompetitions = codes
+        UserDefaults.standard.set(Self.footballSelectionVersion, forKey: Keys.footballSelectionVersion)
     }
 }

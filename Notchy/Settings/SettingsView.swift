@@ -99,7 +99,7 @@ struct ModesSettingsView: View {
         case .system: "Batteri och minnesanvändning"
         case .weather: "Väder baserat på din plats"
         case .notifications: "Notiser från Notification Center"
-        case .football: "Live-resultat — ligor och landslag"
+        case .football: "Live, tabell och hela säsongen"
         }
     }
 }
@@ -110,7 +110,7 @@ struct FootballSettingsView: View {
 
     var body: some View {
         Section {
-            Text("Välj vilka ligor och turneringar som ska visas. Live-resultat uppdateras automatiskt.")
+            Text("Välj ligor. La Liga, Serie A och Primeira Liga ingår i gratis-planen. Süper Lig och Allsvenskan kräver api-football.com-nyckel (utvecklare).")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

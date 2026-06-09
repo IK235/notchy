@@ -100,8 +100,15 @@ final class NotchWindowController {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] pinned in
                 if pinned {
-                    self?.focusNotchPanel()
+                    self?.focusNotchPanel(activateApp: true)
                 }
+            }
+            .store(in: &cancellables)
+
+        appState.footballStore.$detail
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.resizeForCurrentState(animated: true)
             }
             .store(in: &cancellables)
     }
@@ -226,7 +233,7 @@ final class NotchWindowController {
         guard panel.frame.insetBy(dx: -12, dy: -12).contains(mouse) else { return }
 
         lockExpandedInteraction()
-        focusNotchPanel()
+        focusNotchPanel(activateApp: true)
 
         if !appState.isNotchExpanded,
            appState.activeMode == .music,
@@ -251,10 +258,12 @@ final class NotchWindowController {
         }
     }
 
-    private func focusNotchPanel() {
+    private func focusNotchPanel(activateApp: Bool) {
         guard appState.presentationMode == .notch else { return }
         panel?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        if activateApp {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     private func handleMouseUp() {
@@ -341,7 +350,7 @@ final class NotchWindowController {
 
         suppressCollapseUntil = Date().addingTimeInterval(NotchAnimation.expandDuration + 0.03)
         appState.isNotchExpanded = true
-        focusNotchPanel()
+        setPanelAcceptsClicks(true, panel: panel)
         animate(toExpanded: true, panel: panel)
     }
 
@@ -372,10 +381,20 @@ final class NotchWindowController {
         pinExpandedInteraction = false
         canExpand = false
         appState.isNotchExpanded = false
+        setPanelAcceptsClicks(false, panel: panel)
         if !appState.pinExpanded {
             panel.resignKey()
         }
         animate(toExpanded: false, panel: panel, collapsedFrame: resolvedCollapsedFrame(for: geometry))
+    }
+
+    /// nonactivatingPanel äter första klicket — av när expanded så knappar fungerar direkt.
+    private func setPanelAcceptsClicks(_ expanded: Bool, panel: NotchPanel) {
+        if expanded {
+            panel.styleMask.remove(.nonactivatingPanel)
+        } else {
+            panel.styleMask.insert(.nonactivatingPanel)
+        }
     }
 
     private func resizeForCurrentState(animated: Bool, panel: NotchPanel? = nil) {

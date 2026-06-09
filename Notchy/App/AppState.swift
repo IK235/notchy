@@ -85,7 +85,12 @@ final class AppState: ObservableObject {
     }
 
     var expandedSize: CGSize {
-        activeMode.expandedSize(for: presentationMode)
+        if activeMode == .football, footballStore.isShowingDetail {
+            let base = activeMode.expandedSize(for: presentationMode)
+            let extra = NotchMode.footballDetailHeight - 168
+            return CGSize(width: base.width, height: base.height + extra)
+        }
+        return activeMode.expandedSize(for: presentationMode)
     }
 
     var collapsedNotchStyle: CollapsedNotchStyle {

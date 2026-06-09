@@ -5,6 +5,8 @@ import Carbon
 /// Globala kortkommandon via CGEvent tap (kräver Tillgänglighet).
 @MainActor
 final class GlobalHotkeyManager {
+    private static var didPromptAccessibility = false
+
     private weak var appState: AppState?
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -75,8 +77,13 @@ final class GlobalHotkeyManager {
 
     private func handle(_ event: CGEvent) -> Bool {
         guard let appState else { return false }
-        let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
+        guard !TextInputDetector.isActive() else { return false }
+
         let flags = event.flags
+        // Lägesbyten kräver alltid ⌘ — rena siffror ska kunna skrivas i dokument.
+        guard flags.contains(.maskCommand) else { return false }
+
+        let keyCode = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
         let carbonFlags = carbonModifiers(from: flags)
 
         for mode in appState.preferences.enabledModesOrdered {
@@ -99,6 +106,9 @@ final class GlobalHotkeyManager {
     }
 
     private func promptAccessibility() {
+        guard !AXIsProcessTrusted() else { return }
+        guard !Self.didPromptAccessibility else { return }
+        Self.didPromptAccessibility = true
         let promptKey = "AXTrustedCheckOptionPrompt" as CFString
         let options = [promptKey: true] as CFDictionary
         AXIsProcessTrustedWithOptions(options)

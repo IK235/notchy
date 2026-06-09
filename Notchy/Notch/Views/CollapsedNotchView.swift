@@ -251,11 +251,22 @@ struct CollapsedNotchView: View {
         let match = store.headlineMatch
 
         return CollapsedLiveIslandLayout(metrics: metrics) {
-            CollapsedIslandTextSlot(
-                icon: CollapsedModeIcon(systemName: "soccerball", color: .mint),
-                text: match?.collapsedLine ?? store.statusMessage,
-                slotWidth: metrics.liveIslandWingSlot - 10
-            )
+            if let match {
+                HStack(spacing: 5) {
+                    TeamCrestView(url: match.homeCrestURL, size: 16)
+                    Text(match.scoreLine)
+                        .font(.system(size: 11, weight: .bold, design: .rounded))
+                        .foregroundStyle(match.isLive ? .green : NotchyTheme.primary)
+                        .lineLimit(1)
+                    TeamCrestView(url: match.awayCrestURL, size: 16)
+                }
+            } else {
+                CollapsedIslandTextSlot(
+                    icon: CollapsedModeIcon(systemName: "soccerball", color: .mint),
+                    text: store.statusMessage,
+                    slotWidth: metrics.liveIslandWingSlot - 10
+                )
+            }
         } right: {
             if let match {
                 Text(match.statusLabel)

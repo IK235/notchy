@@ -16,9 +16,11 @@ enum SpotifyPermissionPrompter {
         alert.alertStyle = .informational
         alert.messageText = "Notchy behöver tillgång till Spotify"
         alert.informativeText = """
-        Tillåt Notchy under Systeminställningar → Integritet och säkerhet → Automation → Spotify.
+        Efter varje ombyggnad av appen måste macOS godkänna Notchy igen (ny signatur).
 
-        Om det redan är på: stäng Notchy helt och öppna igen.
+        Gå till Systeminställningar → Integritet och säkerhet → Automation → Notchy → Spotify.
+
+        Om det redan är på: stäng Notchy helt (⌘Q) och starta om från Applications.
         """
         alert.addButton(withTitle: "Öppna inställningar")
         alert.addButton(withTitle: "Visa inte igen")

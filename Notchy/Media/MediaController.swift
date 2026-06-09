@@ -21,7 +21,9 @@ final class MediaController: ObservableObject {
     private var consecutiveFailures = 0
     private var artworkLoadTask: Task<Void, Never>?
     private var lastActiveSource: MediaSource = .none
+    private var ignorePlaybackPollUntil: Date?
     private static let staleGrace: TimeInterval = 45
+    private static let playbackCommandGrace: TimeInterval = 0.9
     private static let fieldDelimiter = "<<N>>"
 
     func startMonitoring() {
@@ -54,9 +56,6 @@ final class MediaController: ObservableObject {
         }
 
         consecutiveFailures += 1
-        if consecutiveFailures.isMultiple(of: 5) {
-            requestAutomationAccess()
-        }
 
         if let cached = lastGoodNowPlaying,
            Date().timeIntervalSince(lastGoodFetch) < Self.staleGrace {
@@ -92,6 +91,11 @@ final class MediaController: ObservableObject {
 
     private func apply(_ info: NowPlayingInfo) {
         lastError = nil
+        var info = info
+        if let until = ignorePlaybackPollUntil, Date() < until {
+            info.isPlaying = nowPlaying.isPlaying
+            info.isPaused = nowPlaying.isPaused
+        }
         let key = info.trackKey
         let trackChanged = key != nowPlaying.trackKey
         var merged = info
@@ -197,7 +201,10 @@ final class MediaController: ObservableObject {
     }
 
     private func probeSpotifyAccess() {
-        _ = runQueryScript("tell application id \"com.spotify.client\" to get player state")
+        if runQueryScript("tell application id \"com.spotify.client\" to get player state") != nil {
+            isAutomationDenied = false
+            lastError = nil
+        }
     }
 
     func togglePlayPause() {
@@ -205,19 +212,12 @@ final class MediaController: ObservableObject {
             openPreferredPlayer()
             return
         }
+        ignorePlaybackPollUntil = Date().addingTimeInterval(Self.playbackCommandGrace)
         applyOptimisticPlayPause(for: source)
         switch source {
         case .spotify:
             runControlScript(
-                """
-                tell application id "com.spotify.client"
-                    if player state is playing then
-                        pause
-                    else
-                        play
-                    end if
-                end tell
-                """,
+                "tell application id \"com.spotify.client\" to playpause",
                 app: "Spotify"
             )
         case .appleMusic:
@@ -605,6 +605,7 @@ final class MediaController: ObservableObject {
     private func runScript(_ source: String, app: String?, reportErrors: Bool) -> String? {
         switch AppleScriptRunner.run(source) {
         case .success(let value):
+            isAutomationDenied = false
             if reportErrors { lastError = nil }
             return value
         case .failure(let error):

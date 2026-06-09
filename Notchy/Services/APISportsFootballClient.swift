@@ -5,25 +5,125 @@ enum APISportsFootballClient {
     private static let baseURL = "https://v3.football.api-sports.io"
     private static let idOffset = 2_000_000_000
 
-    static func fetchMatches(
-        leagueIDs: [Int],
+    static func fetchStandings(
+        leagueID: Int,
+        apiKey: String,
+        session: URLSession
+    ) async throws -> [FootballStandingRow] {
+        let season = FootballSeason.startYear()
+        let items: [APISportsStandingsItem] = try await performRequest(
+            path: "standings",
+            query: "league=\(leagueID)&season=\(season)",
+            apiKey: apiKey,
+            session: session
+        )
+        guard let first = items.first else { return [] }
+        return first.standings.flatMap { group in
+            group.map { row in
+                FootballStandingRow(
+                    id: row.team.id,
+                    position: row.rank,
+                    teamName: shortName(row.team.name),
+                    crestURL: logoURL(row.team.logo),
+                    played: row.all.played,
+                    won: row.all.win,
+                    drawn: row.all.draw,
+                    lost: row.all.lose,
+                    points: row.points,
+                    goalsFor: row.all.goals.for,
+                    goalsAgainst: row.all.goals.against
+                )
+            }
+        }
+    }
+
+    static func fetchTeamInfo(
+        teamID: Int,
+        apiKey: String,
+        session: URLSession,
+        ref: FootballTeamRef,
+        standing: FootballStandingRow?
+    ) async throws -> FootballTeamInfo {
+        let items: [APISportsTeamDetailItem] = try await performRequest(
+            path: "teams",
+            query: "id=\(teamID)",
+            apiKey: apiKey,
+            session: session
+        )
+        guard let item = items.first else {
+            return FootballTeamInfo(
+                ref: ref,
+                fullName: ref.name,
+                founded: nil,
+                venue: nil,
+                coach: nil,
+                website: nil,
+                clubColors: nil,
+                standingRow: standing
+            )
+        }
+        let team = item.team
+        return FootballTeamInfo(
+            ref: ref,
+            fullName: team.name,
+            founded: team.founded,
+            venue: item.venue?.name,
+            coach: nil,
+            website: nil,
+            clubColors: nil,
+            standingRow: standing
+        )
+    }
+
+    static func fetchSeasonFinishedMatches(
+        leagueID: Int,
         apiKey: String,
         session: URLSession
     ) async throws -> [FootballMatch] {
+        let season = FootballSeason.startYear()
+        let items: [APISportsFixtureItem] = try await performRequest(
+            path: "fixtures",
+            query: "league=\(leagueID)&season=\(season)&status=FT",
+            apiKey: apiKey,
+            session: session
+        )
+        return items.map(map).sorted { ($0.kickoff ?? .distantPast) > ($1.kickoff ?? .distantPast) }
+    }
+
+    static func fetchMatches(
+        leagueIDs: [Int],
+        apiKey: String,
+        session: URLSession,
+        lookbackDays: Int = 3,
+        lookaheadDays: Int = 45
+    ) async throws -> [FootballMatch] {
         guard !leagueIDs.isEmpty else { return [] }
 
-        let season = currentSeasonYear()
-        let today = dayFormatter.string(from: Date())
+        let season = FootballSeason.startYear()
+        let calendar = Calendar.current
+        let today = Date()
+        let from = calendar.date(byAdding: .day, value: -lookbackDays, to: today) ?? today
+        let to = calendar.date(byAdding: .day, value: lookaheadDays, to: today) ?? today
+        let fromStr = dayFormatter.string(from: from)
+        let toStr = dayFormatter.string(from: to)
 
         var results: [FootballMatch] = []
         for leagueID in leagueIDs {
-            let query = "league=\(leagueID)&season=\(season)&date=\(today)"
-            let live = try await request(path: "fixtures", query: "league=\(leagueID)&season=\(season)&live=all", apiKey: apiKey, session: session)
-            let scheduled = try await request(path: "fixtures", query: query, apiKey: apiKey, session: session)
+            let range: [APISportsFixtureItem] = try await performRequest(
+                path: "fixtures",
+                query: "league=\(leagueID)&season=\(season)&from=\(fromStr)&to=\(toStr)",
+                apiKey: apiKey,
+                session: session
+            )
+            let live: [APISportsFixtureItem] = try await performRequest(
+                path: "fixtures",
+                query: "league=\(leagueID)&season=\(season)&live=all",
+                apiKey: apiKey,
+                session: session
+            )
 
             var byID: [Int: FootballMatch] = [:]
-            for item in scheduled + live {
-                guard leagueIDs.contains(item.league.id) else { continue }
+            for item in range + live where leagueIDs.contains(item.league.id) {
                 byID[item.fixture.id] = map(item)
             }
             results.append(contentsOf: byID.values)
@@ -31,12 +131,12 @@ enum APISportsFootballClient {
         return results
     }
 
-    private static func request(
+    private static func performRequest<T: Decodable>(
         path: String,
         query: String,
         apiKey: String,
         session: URLSession
-    ) async throws -> [APISportsFixtureItem] {
+    ) async throws -> T {
         guard let url = URL(string: "\(baseURL)/\(path)?\(query)") else {
             throw FootballAPIError.invalidURL
         }
@@ -48,8 +148,7 @@ enum APISportsFootballClient {
 
         switch http.statusCode {
         case 200:
-            let decoded = try JSONDecoder().decode(APISportsResponse.self, from: data)
-            return decoded.response
+            return try JSONDecoder().decode(APISportsResponse<T>.self, from: data).response
         case 401, 403:
             throw FootballAPIError.unauthorized
         case 429:
@@ -62,12 +161,18 @@ enum APISportsFootballClient {
     private static func map(_ item: APISportsFixtureItem) -> FootballMatch {
         let status = item.fixture.status
         let code = competitionCode(for: item.league.id)
+        let (home, away, note) = resolveScore(short: status.short, goals: item.goals, score: item.score)
         return FootballMatch(
             id: idOffset + item.fixture.id,
+            homeTeamID: item.teams.home.id,
+            awayTeamID: item.teams.away.id,
             homeTeam: shortName(item.teams.home.name),
             awayTeam: shortName(item.teams.away.name),
-            homeScore: item.goals.home,
-            awayScore: item.goals.away,
+            homeCrestURL: logoURL(item.teams.home.logo),
+            awayCrestURL: logoURL(item.teams.away.logo),
+            homeScore: home,
+            awayScore: away,
+            scoreNote: note,
             status: mapStatus(short: status.short, elapsed: status.elapsed),
             competitionCode: code,
             competitionName: item.league.name,
@@ -78,6 +183,17 @@ enum APISportsFootballClient {
 
     private static func competitionCode(for leagueID: Int) -> String {
         FootballCompetition.catalog.first { $0.apiSportsLeagueID == leagueID }?.code ?? "L\(leagueID)"
+    }
+
+    private static func resolveScore(
+        short: String,
+        goals: APISportsGoals,
+        score: APISportsFullScore?
+    ) -> (Int?, Int?, String?) {
+        if short.uppercased() == "PEN", let full = score?.fulltime, let pens = score?.penalty {
+            return (full.home, full.away, "(\(pens.home ?? 0)–\(pens.away ?? 0) str)")
+        }
+        return (goals.home, goals.away, nil)
     }
 
     private static func mapStatus(short: String, elapsed: Int?) -> FootballMatchStatus {
@@ -101,8 +217,9 @@ enum APISportsFootballClient {
         name.count > 14 ? String(name.prefix(12)) + "…" : name
     }
 
-    private static func currentSeasonYear() -> Int {
-        Calendar.current.component(.year, from: Date())
+    private static func logoURL(_ raw: String?) -> URL? {
+        guard let raw, let url = URL(string: raw) else { return nil }
+        return url
     }
 
     private static func parseDate(_ raw: String) -> Date? {
@@ -117,8 +234,44 @@ enum APISportsFootballClient {
     }()
 }
 
-private struct APISportsResponse: Decodable {
-    let response: [APISportsFixtureItem]
+private struct APISportsResponse<T: Decodable>: Decodable {
+    let response: T
+}
+
+private struct APISportsStandingsItem: Decodable {
+    let standings: [[APISportsStandingRow]]
+}
+
+private struct APISportsStandingRow: Decodable {
+    let rank: Int
+    let team: APISportsStandingTeam
+    let points: Int
+    let goalsDiff: Int
+    let all: APISportsStandingStats
+}
+
+private struct APISportsStandingTeam: Decodable {
+    let id: Int
+    let name: String
+    let logo: String?
+}
+
+private struct APISportsStandingStats: Decodable {
+    let played: Int
+    let win: Int
+    let draw: Int
+    let lose: Int
+    let goals: APISportsStandingGoals
+}
+
+private struct APISportsStandingGoals: Decodable {
+    let `for`: Int
+    let against: Int
+
+    enum CodingKeys: String, CodingKey {
+        case `for` = "for"
+        case against
+    }
 }
 
 private struct APISportsFixtureItem: Decodable {
@@ -126,6 +279,12 @@ private struct APISportsFixtureItem: Decodable {
     let league: APISportsLeague
     let teams: APISportsTeams
     let goals: APISportsGoals
+    let score: APISportsFullScore?
+}
+
+private struct APISportsFullScore: Decodable {
+    let fulltime: APISportsGoals?
+    let penalty: APISportsGoals?
 }
 
 private struct APISportsFixture: Decodable {
@@ -150,7 +309,23 @@ private struct APISportsTeams: Decodable {
 }
 
 private struct APISportsTeam: Decodable {
+    let id: Int?
     let name: String
+    let logo: String?
+}
+
+private struct APISportsTeamDetailItem: Decodable {
+    let team: APISportsTeamDetail
+    let venue: APISportsVenue?
+}
+
+private struct APISportsTeamDetail: Decodable {
+    let name: String
+    let founded: Int?
+}
+
+private struct APISportsVenue: Decodable {
+    let name: String?
 }
 
 private struct APISportsGoals: Decodable {
