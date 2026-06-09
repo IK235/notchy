@@ -1,0 +1,19 @@
+# Xcode
+build/
+dist/
+*.xcodeproj/
+DerivedData/
+*.xcworkspace/
+xcuserdata/
+
+# macOS
+.DS_Store
+*.dmg
+
+# Swift
+.swiftpm/
+.build/
+
+# IDE
+.idea/
+*.xcuserstate

@@ -1,0 +1,119 @@
+import Combine
+import SwiftUI
+
+@MainActor
+final class AppState: ObservableObject {
+    @Published var isNotchExpanded = false
+    @Published var activeMode: NotchMode = .music
+    @Published var presentationMode: PresentationMode = .notch
+    @Published var pinExpanded = false
+    @Published var notchMetrics = NotchLayoutMetrics()
+
+    let mediaController = MediaController()
+    let notesStore = NotesStore()
+    let timerStore = TimerStore()
+    let clipboardStore = ClipboardStore()
+    let calendarStore = CalendarStore()
+    let systemInfoStore = SystemInfoStore()
+    let weatherStore = WeatherStore()
+    let notificationStore = NotificationStore()
+    let hotkeyManager = HotkeyManager()
+    let globalHotkeyManager = GlobalHotkeyManager()
+    let volumeController = SystemVolumeController()
+    let updateChecker = UpdateChecker()
+
+    var preferences: UserPreferences { UserPreferences.shared }
+
+    private lazy var modeCoordinator = ModeCoordinator(appState: self)
+
+    private static let presentationKey = "notchy.presentation.mode"
+    private var cancellables = Set<AnyCancellable>()
+
+    init() {
+        if let raw = UserDefaults.standard.string(forKey: Self.presentationKey),
+           let mode = PresentationMode(rawValue: raw) {
+            presentationMode = mode
+        }
+
+        mediaController.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        forwardChanges(from: notesStore)
+        forwardChanges(from: timerStore)
+        forwardChanges(from: clipboardStore)
+        forwardChanges(from: calendarStore)
+        forwardChanges(from: systemInfoStore)
+        forwardChanges(from: weatherStore)
+        forwardChanges(from: notificationStore)
+        forwardChanges(from: preferences)
+        forwardChanges(from: volumeController)
+        forwardChanges(from: updateChecker)
+
+        modeCoordinator.start()
+
+        if !preferences.isEnabled(activeMode) {
+            activeMode = preferences.enabledModesOrdered.first ?? .music
+        }
+
+        preferences.$enabledModes
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] modes in
+                guard let self, !modes.contains(self.activeMode) else { return }
+                self.activeMode = self.preferences.enabledModesOrdered.first ?? .music
+                self.modeCoordinator.syncMonitoring()
+            }
+            .store(in: &cancellables)
+    }
+
+    private func forwardChanges(from store: some ObservableObject) {
+        store.objectWillChange
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+    }
+
+    var nowPlaying: NowPlayingInfo {
+        mediaController.nowPlaying
+    }
+
+    var expandedSize: CGSize {
+        activeMode.expandedSize(for: presentationMode)
+    }
+
+    var collapsedNotchStyle: CollapsedNotchStyle {
+        notchMetrics.hasNotch ? .liveIsland : .compact
+    }
+
+    func selectMode(_ mode: NotchMode) {
+        guard preferences.isEnabled(mode) else { return }
+        activeMode = mode
+        modeCoordinator.syncMonitoring()
+    }
+
+    func stopAllServices() {
+        mediaController.stopMonitoring()
+        clipboardStore.stopMonitoring()
+        calendarStore.stopMonitoring()
+        systemInfoStore.stopMonitoring()
+        weatherStore.stopMonitoring()
+        notificationStore.stopMonitoring()
+        hotkeyManager.stop()
+        globalHotkeyManager.stop()
+    }
+
+    func selectPresentation(_ mode: PresentationMode) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+            presentationMode = mode
+            if mode == .floating {
+                isNotchExpanded = false
+            }
+        }
+        UserDefaults.standard.set(mode.rawValue, forKey: Self.presentationKey)
+    }
+}

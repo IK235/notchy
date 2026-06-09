@@ -1,0 +1,46 @@
+import AppKit
+
+@MainActor
+enum SpotifyPermissionPrompter {
+    private static let dismissedKey = "notchy.spotify.prompt.dismissed"
+
+    static func promptIfNeeded(mediaController: MediaController) {
+        guard !UserDefaults.standard.bool(forKey: dismissedKey) else { return }
+        guard mediaController.isAutomationDenied else { return }
+
+        showAlert()
+    }
+
+    static func showAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "Notchy behöver tillgång till Spotify"
+        alert.informativeText = """
+        Tillåt Notchy under Systeminställningar → Integritet och säkerhet → Automation → Spotify.
+
+        Om det redan är på: stäng Notchy helt och öppna igen.
+        """
+        alert.addButton(withTitle: "Öppna inställningar")
+        alert.addButton(withTitle: "Visa inte igen")
+
+        NSApp.activate(ignoringOtherApps: true)
+
+        if alert.runModal() == .alertFirstButtonReturn {
+            openAutomationSettings()
+        } else {
+            UserDefaults.standard.set(true, forKey: dismissedKey)
+        }
+    }
+
+    static func openAutomationSettings() {
+        let urls = [
+            "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Automation",
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation",
+        ]
+        for raw in urls {
+            if let url = URL(string: raw), NSWorkspace.shared.open(url) {
+                return
+            }
+        }
+    }
+}
