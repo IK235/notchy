@@ -6,12 +6,18 @@ enum SpotifyPermissionPrompter {
 
     static func promptIfNeeded(mediaController: MediaController) {
         guard !UserDefaults.standard.bool(forKey: dismissedKey) else { return }
+        mediaController.recheckAutomationAccess()
         guard mediaController.isAutomationDenied else { return }
 
-        showAlert()
+        showAlert(mediaController: mediaController)
     }
 
-    static func showAlert() {
+    static func showAlert(mediaController: MediaController? = nil) {
+        if let mediaController {
+            mediaController.recheckAutomationAccess()
+            guard mediaController.isAutomationDenied else { return }
+        }
+
         let alert = NSAlert()
         alert.alertStyle = .informational
         alert.messageText = "Notchy behöver tillgång till Spotify"

@@ -6,12 +6,12 @@ struct NotchyStatusBanner: View {
     var body: some View {
         VStack(spacing: 4) {
             if mediaController.isAutomationDenied,
-               mediaController.activeSource != nil,
-               mediaController.nowPlaying.source == .none {
+               mediaController.availableSource() != nil {
                 banner(
-                    message: "Spotify behöver godkännas igen efter uppdatering — öppna Automation",
+                    message: "Notchy saknar Automation för Spotify/Music — kontrollera i Systeminställningar",
                     actionTitle: "Öppna inställningar"
                 ) {
+                    mediaController.recheckAutomationAccess()
                     SpotifyPermissionPrompter.openAutomationSettings()
                 }
             } else if let error = mediaController.lastError,

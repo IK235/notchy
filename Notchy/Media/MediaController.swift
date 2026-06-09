@@ -22,12 +22,14 @@ final class MediaController: ObservableObject {
     private var artworkLoadTask: Task<Void, Never>?
     private var lastActiveSource: MediaSource = .none
     private var ignorePlaybackPollUntil: Date?
+    private var lastAutomationCheck = Date.distantPast
     private static let staleGrace: TimeInterval = 45
+    private static let automationRecheckInterval: TimeInterval = 45
     private static let playbackCommandGrace: TimeInterval = 0.9
     private static let fieldDelimiter = "<<N>>"
 
     func startMonitoring() {
-        requestAutomationAccess()
+        recheckAutomationAccess()
         refresh()
         pollTimer?.invalidate()
         let timer = Timer(timeInterval: pollInterval, repeats: true) { [weak self] _ in
@@ -69,6 +71,11 @@ final class MediaController: ObservableObject {
            let snapshot = MediaRemoteClient.fetchSnapshot() {
             noteSuccess(MediaRemoteClient.toNowPlayingInfo(snapshot))
             return
+        }
+
+        if availableSource() != nil,
+           Date().timeIntervalSince(lastAutomationCheck) > Self.automationRecheckInterval {
+            recheckAutomationAccess()
         }
 
         if nowPlaying.source != .none, availableSource() == nil {
@@ -192,18 +199,39 @@ final class MediaController: ObservableObject {
     }
 
     func requestAutomationAccess() {
-        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.spotify.client" }) {
-            probeSpotifyAccess()
-        }
-        if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleIdentifier == "com.apple.Music" }) {
-            _ = runQueryScript("tell application id \"com.apple.Music\" to get player state")
-        }
+        recheckAutomationAccess()
     }
 
-    private func probeSpotifyAccess() {
-        if runQueryScript("tell application id \"com.spotify.client\" to get player state") != nil {
+    /// Verifierar Automation med ett enkelt kommando (kräver inte att en låt spelas).
+    func recheckAutomationAccess() {
+        lastAutomationCheck = Date()
+        guard let source = availableSource() else {
             isAutomationDenied = false
-            lastError = nil
+            return
+        }
+
+        let script: String
+        switch source {
+        case .spotify:
+            script = "tell application id \"com.spotify.client\" to get version"
+        case .appleMusic:
+            script = "tell application id \"com.apple.Music\" to get version"
+        case .none, .other:
+            isAutomationDenied = false
+            return
+        }
+
+        switch AppleScriptRunner.run(script) {
+        case .success:
+            isAutomationDenied = false
+            if lastError?.contains("Automation") == true {
+                lastError = nil
+            }
+        case .failure(let error) where error.code == -1743 || error.code == -1744:
+            isAutomationDenied = true
+            lastError = "Tillåt Notchy under Systeminställningar → Integritet → Automation"
+        default:
+            break
         }
     }
 
@@ -617,8 +645,10 @@ final class MediaController: ObservableObject {
     private func handleScriptFailure(_ error: AppleScriptRunner.ScriptError, app: String?, reportErrors: Bool) {
         switch error.code {
         case -1743, -1744:
-            lastError = "Tillåt Notchy under Systeminställningar → Integritet → Automation"
-            isAutomationDenied = true
+            if reportErrors {
+                lastError = "Tillåt Notchy under Systeminställningar → Integritet → Automation"
+                isAutomationDenied = true
+            }
         case -1728:
             break
         default:

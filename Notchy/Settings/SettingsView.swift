@@ -92,9 +92,9 @@ struct ModesSettingsView: View {
     private func modeDescription(_ mode: NotchMode) -> String {
         switch mode {
         case .music: "Apple Music, Spotify + andra via MediaRemote"
-        case .notes: "Snabbanteckning som sparas automatiskt"
+        case .notes: "Snabbanteckning med diktering via Apples taligenkänning"
         case .timer: "Nedräkning med förval"
-        case .clipboard: "Historik över senaste kopierade text"
+        case .clipboard: "Filhylla med drag-och-släpp samt senaste kopierade text"
         case .calendar: "Kommande händelser från Kalender"
         case .system: "Batteri och minnesanvändning"
         case .weather: "Väder baserat på din plats"

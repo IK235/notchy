@@ -145,41 +145,68 @@ struct CollapsedNotchView: View {
     }
 
     private var notesLiveIsland: some View {
-        CollapsedLiveIslandLayout(metrics: metrics) {
-            CollapsedIslandTextSlot(
-                icon: CollapsedModeIcon(systemName: "note.text", color: .yellow),
-                text: appState.notesStore.preview,
-                slotWidth: metrics.liveIslandWingSlot - 10
-            )
-        } right: {
-            let count = appState.notesStore.wordCount
-            if count > 0 {
-                Text("\(count) ord")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(NotchyTheme.secondary)
+        let dictation = appState.speechDictationService
+
+        return CollapsedLiveIslandLayout(metrics: metrics) {
+            if dictation.isListening {
+                DictationIndicator()
             } else {
-                modeDot(.notes)
+                CollapsedIslandTextSlot(
+                    icon: CollapsedModeIcon(systemName: "note.text", color: .yellow),
+                    text: appState.notesStore.preview,
+                    slotWidth: metrics.liveIslandWingSlot - 10
+                )
+            }
+        } right: {
+            if dictation.isListening {
+                Image(systemName: "mic.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.red.opacity(0.9))
+            } else {
+                let count = appState.notesStore.wordCount
+                if count > 0 {
+                    Text("\(count) ord")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(NotchyTheme.secondary)
+                } else {
+                    modeDot(.notes)
+                }
             }
         }
     }
 
     private var clipboardLiveIsland: some View {
-        let items = appState.clipboardStore.items
+        let clips = appState.clipboardStore.items
+        let files = appState.fileShelfStore.items
+        let summary: String = {
+            if let file = files.first?.displayName { return file }
+            if let clip = clips.first?.preview { return clip }
+            return "Tomt"
+        }()
 
         return CollapsedLiveIslandLayout(metrics: metrics) {
             CollapsedIslandTextSlot(
                 icon: CollapsedModeIcon(systemName: "doc.on.clipboard", color: .purple),
-                text: items.first?.preview ?? "Urklipp tomt",
+                text: summary,
                 slotWidth: metrics.liveIslandWingSlot - 10
             )
         } right: {
-            if !items.isEmpty {
-                Text("\(items.count)")
-                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                    .foregroundStyle(NotchyTheme.primary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(Capsule().fill(Color.white.opacity(0.12)))
+            if !files.isEmpty || !clips.isEmpty {
+                HStack(spacing: 4) {
+                    if !files.isEmpty {
+                        Text("\(files.count) fil")
+                            .font(.system(size: 9, weight: .bold, design: .rounded))
+                            .foregroundStyle(.purple.opacity(0.95))
+                    }
+                    if !clips.isEmpty {
+                        Text("\(clips.count)")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(NotchyTheme.primary)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Capsule().fill(Color.white.opacity(0.12)))
             } else {
                 modeDot(.clipboard)
             }

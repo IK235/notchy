@@ -18,7 +18,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .music: "Musik"
         case .notes: "Anteckningar"
         case .timer: "Timer"
-        case .clipboard: "Urklipp"
+        case .clipboard: "Urklipp & filer"
         case .calendar: "Kalender"
         case .system: "System"
         case .weather: "Väder"
@@ -61,7 +61,7 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
         case .music: 118
         case .notes: 140
         case .timer: 100
-        case .clipboard: 90
+        case .clipboard: 168
         case .calendar: 100
         case .system: 72
         case .weather: 64

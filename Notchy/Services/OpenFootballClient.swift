@@ -212,7 +212,6 @@ enum OpenFootballClient {
                 break
             }
         }
-        if n.count > 16 { return String(n.prefix(14)) + "…" }
         return n
     }
 }

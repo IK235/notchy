@@ -11,8 +11,10 @@ final class AppState: ObservableObject {
 
     let mediaController = MediaController()
     let notesStore = NotesStore()
+    let speechDictationService = SpeechDictationService()
     let timerStore = TimerStore()
     let clipboardStore = ClipboardStore()
+    let fileShelfStore = FileShelfStore()
     let calendarStore = CalendarStore()
     let systemInfoStore = SystemInfoStore()
     let weatherStore = WeatherStore()
@@ -44,8 +46,10 @@ final class AppState: ObservableObject {
             .store(in: &cancellables)
 
         forwardChanges(from: notesStore)
+        forwardChanges(from: speechDictationService)
         forwardChanges(from: timerStore)
         forwardChanges(from: clipboardStore)
+        forwardChanges(from: fileShelfStore)
         forwardChanges(from: calendarStore)
         forwardChanges(from: systemInfoStore)
         forwardChanges(from: weatherStore)
@@ -104,6 +108,7 @@ final class AppState: ObservableObject {
     }
 
     func stopAllServices() {
+        speechDictationService.stop()
         mediaController.stopMonitoring()
         clipboardStore.stopMonitoring()
         calendarStore.stopMonitoring()

@@ -168,8 +168,8 @@ final class MenuBarController {
     }
 
     @objc private func openSpotifyAccess() {
-        appState.mediaController.requestAutomationAccess()
-        SpotifyPermissionPrompter.showAlert()
+        appState.mediaController.recheckAutomationAccess()
+        SpotifyPermissionPrompter.showAlert(mediaController: appState.mediaController)
     }
 
     @objc private func openSettings() {
