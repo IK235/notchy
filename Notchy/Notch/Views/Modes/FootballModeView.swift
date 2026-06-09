@@ -382,6 +382,8 @@ struct FootballMatchDetailView: View {
                     }
                 }
             }
+
+            FotMobLinkButton(url: FotMobLink.matchURL(match))
         }
     }
 
@@ -504,6 +506,11 @@ struct FootballTeamDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
+
+            FotMobLinkButton(
+                url: FotMobLink.teamURL(name: info?.fullName ?? ref.name),
+                label: "Lag i FotMob"
+            )
         }
     }
 
@@ -676,6 +683,30 @@ struct FootballMatchRow: View {
         .padding(.vertical, 6)
         .background(Color.white.opacity(match.isLive ? 0.08 : 0.05))
         .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+struct FotMobLinkButton: View {
+    let url: URL
+    var label: String = "Mer i FotMob"
+
+    var body: some View {
+        Button {
+            FotMobLink.open(url)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "arrow.up.right.square")
+                    .font(.system(size: 10, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(NotchyTheme.accent)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .background(Color.white.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 6))
+        }
+        .buttonStyle(.plain)
     }
 }
 

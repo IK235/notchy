@@ -110,7 +110,7 @@ struct FootballSettingsView: View {
 
     var body: some View {
         Section {
-            Text("Välj ligor. La Liga, Serie A och Primeira Liga ingår i gratis-planen. Süper Lig och Allsvenskan kräver api-football.com-nyckel (utvecklare).")
+            Text("Välj ligor. Matcher hämtas gratis via openfootball (GitHub). Live, tabell och laginfo använder football-data (10 anrop/min). Süper Lig och Allsvenskan kan även använda api-football.com.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

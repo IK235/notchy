@@ -480,76 +480,103 @@ final class FootballStore: ObservableObject {
             return
         }
 
-        guard FootballSecrets.hasAnyKey else {
-            matches = []
-            statusMessage = "API-nyckel saknas — lägg in i FootballSecrets.swift och bygg om"
-            return
-        }
-
         let catalog = Dictionary(uniqueKeysWithValues: FootballCompetition.catalog.map { ($0.code, $0) })
+        let names = Dictionary(uniqueKeysWithValues: catalog.map { ($0.key, $0.value.name) })
+        let ofCodes = selected.filter { OpenFootballClient.supports($0) }
         let fdCodes = selected.filter { catalog[$0]?.provider == .footballData }
         let asLeagueIDs = selected.compactMap { catalog[$0]?.apiSportsLeagueID }
+        let needsAPIKey = fdCodes.contains { !OpenFootballClient.supports($0) } || !asLeagueIDs.isEmpty
 
-        do {
-            var combined: [FootballMatch] = []
+        if needsAPIKey, !FootballSecrets.hasAnyKey {
+            if ofCodes.isEmpty {
+                matches = []
+                statusMessage = "API-nyckel saknas — lägg in i FootballSecrets.swift och bygg om"
+                return
+            }
+        }
 
-            if FootballSecrets.hasFootballData, !fdCodes.isEmpty {
-                let calendar = Calendar.current
-                let today = Date()
-                let from = calendar.date(byAdding: .day, value: -Self.resultsLookbackDays, to: today) ?? today
-                let to = calendar.date(byAdding: .day, value: Self.upcomingLookaheadDays, to: today) ?? today
-                let fromStr = Self.dayFormatter.string(from: from)
-                let toStr = Self.dayFormatter.string(from: to)
-                let key = FootballSecrets.footballDataAPIKey
+        var combined: [FootballMatch] = []
+        var rateLimited = false
 
-                async let liveData = fetchFootballData(key: key, query: "status=LIVE")
-                var fdByID: [Int: FootballMatch] = [:]
-                for code in fdCodes {
-                    let season = try await competitionSeasonYear(code: code)
-                    let query = "dateFrom=\(fromStr)&dateTo=\(toStr)&season=\(season)"
-                    let response = try await fetchFootballDataCompetitionMatches(
-                        code: code,
-                        key: key,
-                        query: query
-                    )
-                    for item in response.matches {
-                        fdByID[item.id] = mapFootballDataMatch(item)
-                    }
-                }
-                for item in try await liveData.matches {
-                    fdByID[item.id] = mapFootballDataMatch(item)
-                }
-                combined += Array(fdByID.values)
+        if !ofCodes.isEmpty {
+            combined += await OpenFootballClient.fetchMatches(
+                codes: Array(ofCodes),
+                names: names,
+                session: session,
+                lookbackDays: Self.resultsLookbackDays,
+                lookaheadDays: Self.upcomingLookaheadDays
+            )
+        }
+
+        if FootballSecrets.hasFootballData {
+            let key = FootballSecrets.footballDataAPIKey
+            do {
+                let live = try await fetchFootballData(key: key, query: "status=LIVE")
+                combined += live.matches.map(mapFootballDataMatch)
+            } catch FootballAPIError.rateLimited {
+                rateLimited = true
+            } catch {
+                // Behåll openfootball-data.
             }
 
-            if FootballSecrets.hasAPISports, !asLeagueIDs.isEmpty {
+            let fdExtras = fdCodes.filter { !OpenFootballClient.supports($0) }
+            if !fdExtras.isEmpty {
+                let focus = focusedCompetitionCode.flatMap { fdExtras.contains($0) ? $0 : nil }
+                    ?? fdExtras.first
+                if let code = focus {
+                    do {
+                        let calendar = Calendar.current
+                        let today = Date()
+                        let from = calendar.date(byAdding: .day, value: -Self.resultsLookbackDays, to: today) ?? today
+                        let to = calendar.date(byAdding: .day, value: Self.upcomingLookaheadDays, to: today) ?? today
+                        let fromStr = Self.dayFormatter.string(from: from)
+                        let toStr = Self.dayFormatter.string(from: to)
+                        let season = try await competitionSeasonYear(code: code)
+                        let query = "dateFrom=\(fromStr)&dateTo=\(toStr)&season=\(season)"
+                        let response = try await fetchFootballDataCompetitionMatches(
+                            code: code,
+                            key: key,
+                            query: query
+                        )
+                        combined += response.matches.map(mapFootballDataMatch)
+                    } catch FootballAPIError.rateLimited {
+                        rateLimited = true
+                    } catch {
+                        // CL/EL m.m. — openfootball täcker inte dessa.
+                    }
+                }
+            }
+        }
+
+        if FootballSecrets.hasAPISports, !asLeagueIDs.isEmpty {
+            do {
                 let asMatches = try await APISportsFootballClient.fetchMatches(
                     leagueIDs: asLeagueIDs,
                     apiKey: FootballSecrets.apiFootballKey,
                     session: session
                 )
                 combined += asMatches
+            } catch FootballAPIError.rateLimited {
+                rateLimited = true
+            } catch {
+                // Behåll övrig data.
             }
-
-            var byID: [Int: FootballMatch] = [:]
-            for match in combined {
-                byID[match.id] = match
-            }
-
-            let sorted = Self.sortMatches(Array(byID.values))
-
-            matches = sorted
-            statusMessage = sorted.isEmpty ? "Inga matcher de närmaste veckorna för valda ligor" : ""
-            rescheduleTimer(hasLive: sorted.contains { $0.isLive })
-        } catch FootballAPIError.unauthorized {
-            matches = []
-            statusMessage = "Kunde inte hämta matcher just nu"
-        } catch FootballAPIError.rateLimited {
-            statusMessage = "Uppdaterar snart igen…"
-        } catch {
-            matches = []
-            statusMessage = "Kunde inte hämta matcher"
         }
+
+        let sorted = Self.sortMatches(mergeMatches(combined))
+        matches = sorted
+
+        if sorted.isEmpty {
+            statusMessage = needsAPIKey && !FootballSecrets.hasAnyKey
+                ? "API-nyckel saknas för valda ligor"
+                : "Inga matcher de närmaste veckorna för valda ligor"
+        } else if rateLimited {
+            statusMessage = ""
+        } else {
+            statusMessage = ""
+        }
+
+        rescheduleTimer(hasLive: sorted.contains { $0.isLive })
     }
 
     private func scheduleTimer() {
@@ -570,7 +597,43 @@ final class FootballStore: ObservableObject {
         }
     }
 
+    private func mergeMatches(_ items: [FootballMatch]) -> [FootballMatch] {
+        var byKey: [String: FootballMatch] = [:]
+        for match in items {
+            let key = matchMergeKey(match)
+            if let existing = byKey[key] {
+                byKey[key] = preferRicherMatch(existing, match)
+            } else {
+                byKey[key] = match
+            }
+        }
+        return Array(byKey.values)
+    }
+
+    private func matchMergeKey(_ match: FootballMatch) -> String {
+        let day = match.kickoff.map { Self.dayFormatter.string(from: $0) } ?? ""
+        return "\(match.competitionCode)|\(day)|\(normalizeTeamName(match.homeTeam))|\(normalizeTeamName(match.awayTeam))"
+    }
+
+    private func normalizeTeamName(_ name: String) -> String {
+        name.lowercased()
+            .replacingOccurrences(of: " fc", with: "")
+            .replacingOccurrences(of: ".", with: "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func preferRicherMatch(_ a: FootballMatch, _ b: FootballMatch) -> FootballMatch {
+        if a.isLive != b.isLive { return a.isLive ? a : b }
+        if (a.homeCrestURL != nil || a.awayCrestURL != nil) != (b.homeCrestURL != nil || b.awayCrestURL != nil) {
+            return (a.homeCrestURL != nil || a.awayCrestURL != nil) ? a : b
+        }
+        if (a.homeTeamID != nil) != (b.homeTeamID != nil) { return a.homeTeamID != nil ? a : b }
+        if a.isFinished != b.isFinished { return a.isFinished ? a : b }
+        return a
+    }
+
     private func fetchFootballData(key: String, query: String) async throws -> FootballDataResponse {
+        await FootballDataRateLimiter.shared.acquire()
         guard let url = URL(string: "https://api.football-data.org/v4/matches?\(query)") else {
             throw FootballAPIError.invalidURL
         }
@@ -714,6 +777,15 @@ final class FootballStore: ObservableObject {
     }
 
     private func fetchSeasonMatches(for competition: FootballCompetition) async throws -> [FootballMatch] {
+        if OpenFootballClient.supports(competition.code),
+           let ofSeason = await OpenFootballClient.fetchSeasonFinishedMatches(
+               code: competition.code,
+               name: competition.name,
+               session: session
+           ), !ofSeason.isEmpty {
+            return ofSeason
+        }
+
         switch competition.provider {
         case .footballData:
             return try await fetchFootballDataSeasonMatches(code: competition.code)
@@ -728,6 +800,7 @@ final class FootballStore: ObservableObject {
     }
 
     private func fetchFootballDataStandings(code: String) async throws -> [FootballStandingRow] {
+        await FootballDataRateLimiter.shared.acquire()
         guard let url = URL(string: "https://api.football-data.org/v4/competitions/\(code)/standings") else {
             throw FootballAPIError.invalidURL
         }
@@ -791,6 +864,7 @@ final class FootballStore: ObservableObject {
         if let cached = competitionSeasonCache[code] { return cached }
         guard FootballSecrets.hasFootballData else { return FootballSeason.startYear() }
 
+        await FootballDataRateLimiter.shared.acquire()
         guard let url = URL(string: "https://api.football-data.org/v4/competitions/\(code)") else {
             throw FootballAPIError.invalidURL
         }
@@ -815,6 +889,7 @@ final class FootballStore: ObservableObject {
         ref: FootballTeamRef,
         standing: FootballStandingRow?
     ) async throws -> FootballTeamInfo {
+        await FootballDataRateLimiter.shared.acquire()
         guard let url = URL(string: "https://api.football-data.org/v4/teams/\(ref.id)") else {
             throw FootballAPIError.invalidURL
         }
@@ -851,6 +926,7 @@ final class FootballStore: ObservableObject {
         key: String,
         query: String
     ) async throws -> FootballDataResponse {
+        await FootballDataRateLimiter.shared.acquire()
         guard let url = URL(string: "https://api.football-data.org/v4/competitions/\(code)/matches?\(query)") else {
             throw FootballAPIError.invalidURL
         }
