@@ -1,19 +1,17 @@
 {
-  "version": "0.6.1",
-  "build": 5,
+  "version": "0.6.2",
+  "build": 6,
   "released_at": "2026-06-10",
   "min_macos": "14.0",
   "download_url": "https://github.com/IK235/notchy/releases/latest/download/Notchy.dmg",
   "download_size_mb": 5,
-  "sha256": "ea61156f539e3418f1942619c33f90f5f4a1690af4c57de856cb430c93e14bb3",
+  "sha256": "d04e1b47545624fbd5ff08bdaf3a29dfe01b0854886ccc41693a7593dafabd15",
   "signed": false,
-  "install_note": "macOS kan visa en säkerhetsvarning vid första öppning — se docs/SIGNING.md för kodsignering.",
+  "install_note": "macOS kan visa en säkerhetsvarning vid första öppning — högerklicka Notchy.app → Öppna vid första start.",
   "release_notes": [
-    "Inställningar öppnas nu pålitligt via menyrad och kugghjul i fotbollsläget",
-    "VM: alla 12 grupptabeller, landslagsflaggor och korrekta avsparkstider (UTC)",
-    "Fotboll: välj vilken match som visas i ihopfällt läge med stjärnan",
-    "FotMob som datakälla för live/kommande matcher",
-    "Snabbare hover och expand/collapse i notchen"
+    "Uppdateringsnotis flyttad från notchen — lägesmenyn får plats igen",
+    "Uppdateringar hittas via menyrad → Sök uppdatering eller Inställningar → Om",
+    "Inkluderar alla förbättringar från 0.6.1 (VM, inställningar, fotboll, flaggor)"
   ],
   "highlights": {
     "modes": 9,

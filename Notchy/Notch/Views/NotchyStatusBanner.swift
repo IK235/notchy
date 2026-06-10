@@ -21,15 +21,6 @@ struct NotchyStatusBanner: View {
                     mediaController.requestAutomationAccess()
                     mediaController.refresh()
                 }
-            } else if let update = appState.updateChecker.availableUpdate {
-                banner(
-                    message: "Notchy \(update.manifest.version) finns tillgänglig",
-                    actionTitle: "Ladda ner"
-                ) {
-                    if let url = URL(string: update.manifest.downloadURL) {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
             }
         }
     }
