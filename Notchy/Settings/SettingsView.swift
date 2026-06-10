@@ -110,7 +110,7 @@ struct FootballSettingsView: View {
 
     var body: some View {
         Section {
-            Text("Välj ligor. Matcher hämtas gratis via openfootball (GitHub). Live, tabell och laginfo använder football-data (10 anrop/min). Süper Lig och Allsvenskan kan även använda api-football.com.")
+            Text("Välj ligor. Matcher hämtas via openfootball, FotMob (live/kommande) och football-data (tabell, laginfo). Süper Lig och Allsvenskan kan även använda api-football.com.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

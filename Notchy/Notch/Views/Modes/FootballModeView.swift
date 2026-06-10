@@ -41,10 +41,32 @@ struct FootballModeView: View {
 
     private var listContent: some View {
         VStack(alignment: .leading, spacing: 6) {
-            header
-            competitionPicker
-            tabPicker
-            tabContent
+            if selectedCompetitions.isEmpty {
+                noCompetitionsContent
+            } else {
+                header
+                competitionPicker
+                tabPicker
+                tabContent
+            }
+        }
+    }
+
+    private var noCompetitionsContent: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Inga ligor valda")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
+            Text("Välj ligor och VM under Inställningar → Lägen → Fotboll.")
+                .font(.system(size: 10))
+                .foregroundStyle(NotchyTheme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Öppna inställningar") {
+                NotificationCenter.default.post(name: AppSettings.showSettingsNotification, object: nil)
+            }
+            .font(.system(size: 10, weight: .semibold))
+            .buttonStyle(.plain)
+            .foregroundStyle(NotchyTheme.accent)
         }
     }
 
@@ -55,6 +77,15 @@ struct FootballModeView: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .lineLimit(1)
             Spacer()
+            Button {
+                NotificationCenter.default.post(name: AppSettings.showSettingsNotification, object: nil)
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(NotchyTheme.secondary)
+            .help("Fotbollsinställningar")
             Button("Uppdatera") {
                 Task {
                     switch store.contentTab {
@@ -144,21 +175,27 @@ struct FootballModeView: View {
 
     @ViewBuilder
     private var matchesContent: some View {
+        let code = activeCompetition?.code
+        let live = store.liveMatches(for: code)
+        let upcoming = store.upcomingMatches(for: code)
+        let recent = store.recentResults(for: code)
+        let hasAny = !live.isEmpty || !upcoming.isEmpty || !recent.isEmpty
+
         if !store.statusMessage.isEmpty && store.matches.isEmpty {
             emptyMessage(store.statusMessage)
-        } else if store.matches.isEmpty {
-            emptyMessage("Inga matcher just nu")
+        } else if !hasAny {
+            emptyMessage("Inga matcher för \(activeCompetition?.name ?? "vald liga")")
         } else {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 8) {
-                    if !store.liveMatches.isEmpty {
-                        matchSection(title: "Live", matches: store.liveMatches)
+                    if !live.isEmpty {
+                        matchSection(title: "Live", matches: live)
                     }
-                    if !store.upcomingMatches.isEmpty {
-                        matchSection(title: "Kommande", matches: Array(store.upcomingMatches.prefix(8)))
+                    if !upcoming.isEmpty {
+                        matchSection(title: "Kommande", matches: Array(upcoming.prefix(8)))
                     }
-                    if !store.recentResults.isEmpty {
-                        matchSection(title: "Senaste resultat", matches: Array(store.recentResults.prefix(6)))
+                    if !recent.isEmpty {
+                        matchSection(title: "Senaste resultat", matches: Array(recent.prefix(6)))
                     }
                 }
             }
@@ -168,26 +205,68 @@ struct FootballModeView: View {
 
     @ViewBuilder
     private var standingsContent: some View {
-        if !store.secondaryStatusMessage.isEmpty && store.standings.isEmpty {
+        if !store.secondaryStatusMessage.isEmpty && store.standingGroups.isEmpty {
             emptyMessage(store.secondaryStatusMessage)
-        } else if store.standings.isEmpty {
+        } else if store.standingGroups.isEmpty {
             emptyMessage("Hämtar tabell…")
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
-                    standingsHeader
-                    ForEach(store.standings) { row in
-                        FootballStandingRowView(row: row) {
-                            let ref = row.teamRef(
-                                competitionCode: activeCompetition?.code,
-                                provider: activeCompetition?.provider ?? .footballData
-                            )
-                            store.showTeam(ref, competitionCode: activeCompetition?.code)
+            VStack(alignment: .leading, spacing: 6) {
+                if store.hasGroupedStandings {
+                    standingGroupPicker
+                }
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 2) {
+                        if let group = store.activeStandingGroup, !group.name.isEmpty {
+                            Text(group.name)
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.35))
+                                .textCase(.uppercase)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 8)
+                        }
+                        standingsHeader
+                        ForEach(store.standings) { row in
+                            FootballStandingRowView(row: row) {
+                                let ref = row.teamRef(
+                                    competitionCode: activeCompetition?.code,
+                                    provider: activeCompetition?.provider ?? .footballData
+                                )
+                                store.showTeam(ref, competitionCode: activeCompetition?.code)
+                            }
                         }
                     }
                 }
+                .frame(maxHeight: store.hasGroupedStandings ? 112 : 88)
             }
-            .frame(maxHeight: 88)
+        }
+    }
+
+    @ViewBuilder
+    private var standingGroupPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(store.standingGroups) { group in
+                    Button(group.name.isEmpty ? "Tabell" : group.name) {
+                        store.selectStandingGroup(group.id)
+                    }
+                    .font(.system(size: 9, weight: .semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background {
+                        Capsule().fill(
+                            store.focusedStandingGroupID == group.id
+                                ? Color.white.opacity(0.16)
+                                : Color.white.opacity(0.06)
+                        )
+                    }
+                    .foregroundStyle(
+                        store.focusedStandingGroupID == group.id
+                            ? NotchyTheme.primary
+                            : NotchyTheme.secondary
+                    )
+                    .buttonStyle(.plain)
+                }
+            }
         }
     }
 
@@ -265,6 +344,8 @@ struct FootballModeView: View {
     private func matchRow(_ match: FootballMatch) -> some View {
         FootballMatchRow(
             match: match,
+            isPinnedHeadline: store.isPinnedHeadline(match),
+            onPin: { store.togglePinnedHeadlineMatch(match) },
             onSelect: { store.showMatch(match) },
             onHomeTeamTap: {
                 if let ref = store.teamRef(from: match, home: true, competitionCode: activeCompetition?.code) {
@@ -344,6 +425,18 @@ struct FootballMatchDetailView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             FootballDetailBackHeader(title: "Match", onBack: store.popDetail)
+
+            Button {
+                store.togglePinnedHeadlineMatch(match)
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: store.isPinnedHeadline(match) ? "star.fill" : "star")
+                    Text(store.isPinnedHeadline(match) ? "Visas i notchen" : "Visa i notchen")
+                }
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(store.isPinnedHeadline(match) ? .yellow : NotchyTheme.accent)
+            }
+            .buttonStyle(.plain)
 
             VStack(spacing: 10) {
                 Text(match.competitionName)
@@ -615,6 +708,8 @@ struct FootballStandingRowView: View {
 
 struct FootballMatchRow: View {
     let match: FootballMatch
+    var isPinnedHeadline = false
+    var onPin: (() -> Void)?
     var onSelect: (() -> Void)?
     var onHomeTeamTap: (() -> Void)?
     var onAwayTeamTap: (() -> Void)?
@@ -664,6 +759,16 @@ struct FootballMatchRow: View {
 
             Spacer(minLength: 4)
 
+            if let onPin {
+                Button(action: onPin) {
+                    Image(systemName: isPinnedHeadline ? "star.fill" : "star")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(isPinnedHeadline ? .yellow : .white.opacity(0.25))
+                }
+                .buttonStyle(.plain)
+                .help(isPinnedHeadline ? "Visas i notchen — klicka för automatisk" : "Visa i notchen")
+            }
+
             Button(action: { onSelect?() }) {
                 Text(match.statusLabel)
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -674,7 +779,13 @@ struct FootballMatchRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        .background(Color.white.opacity(match.isLive ? 0.08 : 0.05))
+        .background(Color.white.opacity(match.isLive ? 0.08 : isPinnedHeadline ? 0.07 : 0.05))
+        .overlay {
+            if isPinnedHeadline {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(Color.yellow.opacity(0.35), lineWidth: 1)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }

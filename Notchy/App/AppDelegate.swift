@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBarController: MenuBarController?
     private var floatingWidgetController: FloatingWidgetController?
     private var onboardingController: OnboardingController?
+    private var settingsController: SettingsWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -38,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         onboardingController = OnboardingController(appState: appState)
+        settingsController = SettingsWindowController(appState: appState)
         NotificationCenter.default.addObserver(
             forName: AppSettings.showOnboardingNotification,
             object: nil,
@@ -55,6 +57,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             self?.notchController?.bringToFront()
         }
+
+        NotificationCenter.default.addObserver(
+            forName: AppSettings.showSettingsNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.openSettings()
+            }
+        }
+    }
+
+    func openSettings() {
+        settingsController?.show()
     }
 
     func applicationWillTerminate(_ notification: Notification) {

@@ -9,7 +9,6 @@ final class NotchWindowController {
     private var collapseTask: Task<Void, Never>?
     private var hoverExpandTask: Task<Void, Never>?
     private var hoverTimer: Timer?
-    private var globalMouseMonitor: Any?
     private var localMouseDownMonitor: Any?
     private var localMouseUpMonitor: Any?
     private var screenObserver: NSObjectProtocol?
@@ -20,6 +19,9 @@ final class NotchWindowController {
     private var suppressCollapseUntil: Date?
     private var isAnimatingResize = false
     private var lastHoverExit = Date.distantPast
+    private var cachedGeometry: NotchGeometry?
+    private var cachedHoverZone: NSRect = .zero
+    private var cachedCollapsedStyle: CollapsedNotchStyle = .compact
 
     init(appState: AppState) {
         self.appState = appState
@@ -111,21 +113,49 @@ final class NotchWindowController {
                 self?.resizeForCurrentState(animated: true)
             }
             .store(in: &cancellables)
+
+        appState.footballStore.$contentTab
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.resizeForCurrentState(animated: true)
+            }
+            .store(in: &cancellables)
+
+        appState.footballStore.$standingGroups
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.resizeForCurrentState(animated: true)
+            }
+            .store(in: &cancellables)
     }
 
     private func onCollapsedStyleChanged() {
         guard !appState.isNotchExpanded else { return }
-        guard let panel, let geometry = NotchGeometry.primary() else { return }
+        guard let panel, let geometry = refreshCachedGeometry() else { return }
         let target = geometry.collapsedFrame(style: appState.collapsedNotchStyle)
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.22
+            context.duration = 0.18
             context.timingFunction = NotchAnimation.expandTiming
             panel.animator().setFrame(target, display: true)
         }
     }
 
-    private func resolvedCollapsedFrame(for geometry: NotchGeometry) -> NSRect {
-        geometry.collapsedFrame(style: appState.collapsedNotchStyle)
+    @discardableResult
+    private func refreshCachedGeometry() -> NotchGeometry? {
+        guard let geometry = NotchGeometry.primary() else {
+            cachedGeometry = nil
+            return nil
+        }
+        cachedGeometry = geometry
+        cachedCollapsedStyle = appState.collapsedNotchStyle
+        cachedHoverZone = geometry.collapsedHoverZone(style: cachedCollapsedStyle)
+        return geometry
+    }
+
+    private func resolvedCollapsedFrame(for geometry: NotchGeometry? = nil) -> NSRect {
+        let geo = geometry ?? cachedGeometry ?? NotchGeometry.primary()
+        return geo?.collapsedFrame(style: appState.collapsedNotchStyle)
+            ?? .zero
     }
 
     private func onActiveModeChanged() {
@@ -151,7 +181,7 @@ final class NotchWindowController {
         canExpand = true
         pinExpandedInteraction = false
 
-        guard let geometry = NotchGeometry.primary() else { return }
+        guard let geometry = refreshCachedGeometry() else { return }
         appState.notchMetrics = NotchLayoutMetrics.from(geometry)
 
         let frame = resolvedCollapsedFrame(for: geometry)
@@ -183,17 +213,11 @@ final class NotchWindowController {
 
     private func startHoverTracking() {
         hoverTimer?.invalidate()
-        let timer = Timer(timeInterval: 0.03, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: NotchAnimation.hoverPollInterval, repeats: true) { [weak self] _ in
             self?.evaluateHover()
         }
         RunLoop.main.add(timer, forMode: .common)
         hoverTimer = timer
-
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
-            Task { @MainActor in
-                self?.evaluateHover()
-            }
-        }
 
         localMouseDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             MainActor.assumeIsolated {
@@ -213,10 +237,6 @@ final class NotchWindowController {
     private func stopHoverTracking() {
         hoverTimer?.invalidate()
         hoverTimer = nil
-        if let globalMouseMonitor {
-            NSEvent.removeMonitor(globalMouseMonitor)
-            self.globalMouseMonitor = nil
-        }
         if let localMouseDownMonitor {
             NSEvent.removeMonitor(localMouseDownMonitor)
             self.localMouseDownMonitor = nil
@@ -274,7 +294,7 @@ final class NotchWindowController {
         collapseTask?.cancel()
         collapseTask = nil
         pinExpandedInteraction = true
-        suppressCollapseUntil = Date().addingTimeInterval(0.45)
+        suppressCollapseUntil = Date().addingTimeInterval(0.12)
     }
 
     private func shouldKeepOpen(mouse: NSPoint, panelFrame: NSRect) -> Bool {
@@ -290,9 +310,11 @@ final class NotchWindowController {
     }
 
     private func evaluateHover() {
-        guard appState.presentationMode == .notch,
-              let panel,
-              let geometry = NotchGeometry.primary() else { return }
+        guard appState.presentationMode == .notch, let panel else { return }
+
+        if cachedGeometry == nil || cachedCollapsedStyle != appState.collapsedNotchStyle {
+            refreshCachedGeometry()
+        }
 
         let mouse = NSEvent.mouseLocation
         let panelFrame = panel.frame
@@ -308,9 +330,8 @@ final class NotchWindowController {
         }
 
         pinExpandedInteraction = false
-        let hoverZone = geometry.collapsedHoverZone(style: appState.collapsedNotchStyle)
-        if hoverZone.contains(mouse) {
-            scheduleHoverExpand(in: hoverZone)
+        if cachedHoverZone.contains(mouse) {
+            scheduleHoverExpand(in: cachedHoverZone)
         } else {
             hoverExpandTask?.cancel()
             hoverExpandTask = nil
@@ -348,7 +369,7 @@ final class NotchWindowController {
         collapseTask = nil
         guard let panel else { return }
 
-        suppressCollapseUntil = Date().addingTimeInterval(NotchAnimation.expandDuration + 0.03)
+        suppressCollapseUntil = Date().addingTimeInterval(NotchAnimation.expandDuration + 0.02)
         appState.isNotchExpanded = true
         setPanelAcceptsClicks(true, panel: panel)
         animate(toExpanded: true, panel: panel)
@@ -379,7 +400,6 @@ final class NotchWindowController {
 
         collapseTask = nil
         pinExpandedInteraction = false
-        canExpand = false
         appState.isNotchExpanded = false
         setPanelAcceptsClicks(false, panel: panel)
         if !appState.pinExpanded {
@@ -433,13 +453,14 @@ final class NotchWindowController {
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
             context.timingFunction = timing
-            context.allowsImplicitAnimation = true
+            context.allowsImplicitAnimation = false
             panel.animator().setFrame(targetFrame, display: true)
         } completionHandler: {
             Task { @MainActor in
                 self.isAnimatingResize = false
-                if self.appState.isNotchExpanded {
-                    self.lockExpandedInteraction()
+                self.canExpand = true
+                if self.appState.isNotchExpanded && self.pinExpandedInteraction {
+                    self.suppressCollapseUntil = Date().addingTimeInterval(0.12)
                 }
             }
         }

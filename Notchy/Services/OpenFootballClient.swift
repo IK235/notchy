@@ -159,8 +159,8 @@ enum OpenFootballClient {
             awayTeamID: nil,
             homeTeam: home,
             awayTeam: away,
-            homeCrestURL: nil,
-            awayCrestURL: nil,
+            homeCrestURL: NationalTeamFlags.url(for: home),
+            awayCrestURL: NationalTeamFlags.url(for: away),
             homeScore: homeScore,
             awayScore: awayScore,
             scoreNote: nil,
@@ -180,17 +180,52 @@ enum OpenFootballClient {
     }
 
     private static func parseKickoff(date: String, time: String?) -> Date? {
-        let trimmed = time?
-            .replacingOccurrences(of: " UTC", with: "")
-            .replacingOccurrences(of: "UTC", with: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let value = [date, trimmed].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
+        if let time, let zoned = parseKickoffWithUTCOffset(date: date, time: time) {
+            return zoned
+        }
+
+        let clock = normalizedClock(from: time)
+        let value = [date, clock].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
         for format in ["yyyy-MM-dd HH:mm", "yyyy-MM-dd H:mm", "yyyy-MM-dd"] {
             let f = DateFormatter()
             f.dateFormat = format
             f.locale = Locale(identifier: "en_US_POSIX")
             f.timeZone = TimeZone(identifier: "Europe/Stockholm")
             if let parsed = f.date(from: value) { return parsed }
+        }
+        return nil
+    }
+
+    /// T.ex. `"21:00 UTC-7"` på `"2026-06-13"` → 14 juni 06:00 i Sverige.
+    private static func parseKickoffWithUTCOffset(date: String, time: String) -> Date? {
+        let trimmed = time.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let match = trimmed.range(
+            of: #"^(\d{1,2}:\d{2})\s*UTC([+-]\d{1,2})$"#,
+            options: .regularExpression
+        ) else { return nil }
+
+        let matched = String(trimmed[match])
+        let parts = matched.split(separator: " ")
+        guard parts.count == 2 else { return nil }
+
+        let clock = String(parts[0])
+        let offsetToken = String(parts[1].dropFirst(3)) // drop "UTC"
+        guard let offsetHours = Int(offsetToken) else { return nil }
+
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: offsetHours * 3600)
+        return formatter.date(from: "\(date) \(clock)")
+    }
+
+    /// VM och andra turneringar använder t.ex. `"13:00 UTC-6"` — plocka bara ut klockslaget.
+    private static func normalizedClock(from time: String?) -> String? {
+        guard let time else { return nil }
+        let trimmed = time.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let match = trimmed.range(of: #"^\d{1,2}:\d{2}"#, options: .regularExpression) {
+            return String(trimmed[match])
         }
         return nil
     }

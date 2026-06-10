@@ -162,7 +162,7 @@ final class MenuBarController {
         Task { @MainActor in
             await appState.updateChecker.check()
             if appState.updateChecker.availableUpdate != nil {
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+                (NSApp.delegate as? AppDelegate)?.openSettings()
             }
         }
     }
@@ -173,8 +173,7 @@ final class MenuBarController {
     }
 
     @objc private func openSettings() {
-        NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-        NSApp.activate(ignoringOtherApps: true)
+        (NSApp.delegate as? AppDelegate)?.openSettings()
     }
 
     @objc private func quit() {

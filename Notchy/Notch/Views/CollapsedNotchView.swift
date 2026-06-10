@@ -275,7 +275,7 @@ struct CollapsedNotchView: View {
 
     private var footballLiveIsland: some View {
         let store = appState.footballStore
-        let match = store.headlineMatch
+        let match = store.headlineMatch(for: store.focusedCompetitionCode)
 
         return CollapsedLiveIslandLayout(metrics: metrics) {
             if let match {

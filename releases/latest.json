@@ -1,19 +1,19 @@
 {
-  "version": "0.6.0",
-  "build": 4,
-  "released_at": "2026-06-09",
+  "version": "0.6.1",
+  "build": 5,
+  "released_at": "2026-06-04",
   "min_macos": "14.0",
   "download_url": "https://github.com/IK235/notchy/releases/latest/download/Notchy.dmg",
-  "download_size_mb": 4,
-  "sha256": "d9e8b2daca56338e70bb46e31f3301ed59b14116db5c7e9a4e734854152a0dd6",
+  "download_size_mb": 8,
+  "sha256": "4e8a74930d65b1d5936c5ef6435b157bc920d62a33c70e8459ea4fa95b469459",
   "signed": false,
   "install_note": "macOS kan visa en säkerhetsvarning vid första öppning — se docs/SIGNING.md för kodsignering.",
   "release_notes": [
-    "Filhylla i Urklipp & filer — släpp, spara och dra ut filer från notchen",
-    "Diktering i anteckningsläget med Apples taligenkänning (gratis, lokalt)",
-    "Fotboll: drill-down för match och lag utan externa FotMob-länkar",
-    "Fix: Spotify/Automation-behörighet känns igen korrekt efter ombyggnad",
-    "Förbättrade lag-namn från openfootball för bättre matchvisning"
+    "Inställningar öppnas nu pålitligt via menyrad och kugghjul i fotbollsläget",
+    "VM: alla 12 grupptabeller, landslagsflaggor och korrekta avsparkstider (UTC)",
+    "Fotboll: välj vilken match som visas i ihopfällt läge med stjärnan",
+    "FotMob som datakälla för live/kommande matcher",
+    "Snabbare hover och expand/collapse i notchen"
   ],
   "highlights": {
     "modes": 9,
@@ -21,6 +21,8 @@
     "global_hotkeys": true,
     "media_remote": true,
     "file_shelf": true,
-    "speech_dictation": true
+    "speech_dictation": true,
+    "football_wc": true,
+    "pinned_match": true
   }
 }

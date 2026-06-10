@@ -4,6 +4,7 @@ enum AppSettings {
     private static let onboardingKey = "notchy.onboarding.completed"
 
     static let showOnboardingNotification = Notification.Name("notchy.showOnboarding")
+    static let showSettingsNotification = Notification.Name("notchy.showSettings")
 
     static var hasCompletedOnboarding: Bool {
         get { UserDefaults.standard.bool(forKey: onboardingKey) }

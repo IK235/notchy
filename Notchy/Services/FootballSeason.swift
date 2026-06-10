@@ -38,8 +38,37 @@ struct FootballStandingRow: Identifiable, Equatable {
     let points: Int
     let goalsFor: Int
     let goalsAgainst: Int
+    let groupName: String?
 
     var goalDifference: Int { goalsFor - goalsAgainst }
+
+    init(
+        id: Int,
+        position: Int,
+        teamName: String,
+        crestURL: URL?,
+        played: Int,
+        won: Int,
+        drawn: Int,
+        lost: Int,
+        points: Int,
+        goalsFor: Int,
+        goalsAgainst: Int,
+        groupName: String? = nil
+    ) {
+        self.id = id
+        self.position = position
+        self.teamName = teamName
+        self.crestURL = crestURL
+        self.played = played
+        self.won = won
+        self.drawn = drawn
+        self.lost = lost
+        self.points = points
+        self.goalsFor = goalsFor
+        self.goalsAgainst = goalsAgainst
+        self.groupName = groupName
+    }
 
     func teamRef(competitionCode: String?, provider: FootballProvider) -> FootballTeamRef {
         FootballTeamRef(
@@ -50,6 +79,12 @@ struct FootballStandingRow: Identifiable, Equatable {
             provider: provider
         )
     }
+}
+
+struct FootballStandingGroup: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let rows: [FootballStandingRow]
 }
 
 struct FootballTeamRef: Equatable, Hashable {

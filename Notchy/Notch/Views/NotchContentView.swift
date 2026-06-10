@@ -11,8 +11,7 @@ struct NotchContentView: View {
         innerContent
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
-            .animation(NotchAnimation.expandSpring, value: isExpanded)
-            .animation(.easeInOut(duration: 0.22), value: collapsedStyle)
+            .animation(.easeInOut(duration: 0.18), value: collapsedStyle)
     }
 
     private var innerContent: some View {
@@ -35,18 +34,11 @@ struct NotchContentView: View {
                         .padding(.bottom, 14)
                         .padding(.top, metrics.hasNotch && appState.mediaController.isAutomationDenied ? 0 : 4)
                         .padding(.horizontal, 4)
-                        .transition(
-                            .asymmetric(
-                                insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: .top)),
-                                removal: .opacity
-                            )
-                        )
                 } else {
                     CollapsedNotchView(
                         mediaController: appState.mediaController,
                         style: collapsedStyle
                     )
-                    .transition(.identity)
                 }
             }
         }

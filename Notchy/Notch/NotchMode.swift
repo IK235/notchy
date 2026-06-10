@@ -72,6 +72,8 @@ enum NotchMode: String, CaseIterable, Identifiable, Codable {
 
     /// Höjd när fotbollsläge visar match- eller lagdetalj.
     static let footballDetailHeight: CGFloat = 228
+    /// Höjd när VM-tabellen visar gruppväljare (Grupp A–L).
+    static let footballGroupedStandingsHeight: CGFloat = 210
 
     var expandedSize: CGSize {
         CGSize(width: contentWidth, height: contentHeight)

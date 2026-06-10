@@ -89,10 +89,17 @@ final class AppState: ObservableObject {
     }
 
     var expandedSize: CGSize {
-        if activeMode == .football, footballStore.isShowingDetail {
-            let base = activeMode.expandedSize(for: presentationMode)
-            let extra = NotchMode.footballDetailHeight - 168
-            return CGSize(width: base.width, height: base.height + extra)
+        if activeMode == .football {
+            if footballStore.isShowingDetail {
+                let base = activeMode.expandedSize(for: presentationMode)
+                let extra = NotchMode.footballDetailHeight - 168
+                return CGSize(width: base.width, height: base.height + extra)
+            }
+            if footballStore.contentTab == .standings, footballStore.hasGroupedStandings {
+                let base = activeMode.expandedSize(for: presentationMode)
+                let extra = NotchMode.footballGroupedStandingsHeight - 168
+                return CGSize(width: base.width, height: base.height + extra)
+            }
         }
         return activeMode.expandedSize(for: presentationMode)
     }
