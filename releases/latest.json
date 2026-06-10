@@ -1,11 +1,11 @@
 {
   "version": "0.6.1",
   "build": 5,
-  "released_at": "2026-06-04",
+  "released_at": "2026-06-10",
   "min_macos": "14.0",
   "download_url": "https://github.com/IK235/notchy/releases/latest/download/Notchy.dmg",
-  "download_size_mb": 8,
-  "sha256": "4e8a74930d65b1d5936c5ef6435b157bc920d62a33c70e8459ea4fa95b469459",
+  "download_size_mb": 5,
+  "sha256": "ea61156f539e3418f1942619c33f90f5f4a1690af4c57de856cb430c93e14bb3",
   "signed": false,
   "install_note": "macOS kan visa en säkerhetsvarning vid första öppning — se docs/SIGNING.md för kodsignering.",
   "release_notes": [
